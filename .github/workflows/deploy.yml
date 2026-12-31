@@ -154,36 +154,9 @@ jobs:
         with: { path: dist }
 
   publiceren:
-    name: Publiceren op GitHub Pages
+    name: PROEF - hier zou gepubliceerd worden
     needs: poort
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      pages: write
-      id-token: write
-    outputs:
-      url: ${{ steps.deployment.outputs.page_url }}
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    timeout-minutes: 2
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
-
-  online-controle:
-    name: De gepubliceerde app testen
-    needs: publiceren
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium webkit
-      - name: Juiste versie online, start en werkt offline (Chrome en Safari-engine)
-        run: npx playwright test --config live/playwright.config.ts
-        env:
-          LIVE_URL: ${{ needs.publiceren.outputs.url }}
+      - run: echo "De poort liet door. Dit is een proef, er wordt niets gepubliceerd."
