@@ -81,7 +81,7 @@ export const LIBRARY_SCENES: Record<string, Scene> = {
   },
   'assisted-pull-up': {
     view: 'back', muscles: ['rug', 'biceps'],
-    a: { hip: [160, 134], arm: ik(44, 42), leg: fk(4, 0, [1, 0.3]) }, b: { hip: [160, 108], arm: ik(44, 42), leg: fk(4, 0, [1, 0.3]) },
+    a: { hip: [160, 135], arm: ik(41, 42, -1), leg: fk(4, 0, [1, 0.3]) }, b: { hip: [160, 98], arm: ik(41, 42, -1, [1, 1.15]), leg: fk(4, 0, [1, 0.3]) },
     back: (j) => bar([[76, 212], [76, 42], [244, 42], [244, 212]], 5) + bar([[160, j.knee[1] + 14], [160, 208]], 6) + bar([[128, 210], [192, 210]], 4),
     front: (j) => pad([138, j.knee[1] + 14], [182, j.knee[1] + 14], 9), track: (j) => j.hip, off: [62, -10],
   },
@@ -107,7 +107,7 @@ export const LIBRARY_SCENES: Record<string, Scene> = {
   },
   'scapular-pull-up': {
     view: 'back', muscles: ['trapezius', 'rug'],
-    a: { hip: [160, 143], arm: ik(42, 42), leg: fk(4, 0, [1, 0.72]), shrug: 10 }, b: { hip: [160, 132], arm: ik(42, 42), leg: fk(4, 0, [1, 0.72]), shrug: -2 },
+    a: { hip: [160, 143], arm: fk(150, 150), leg: fk(4, 0, [1, 0.72]), shrug: 10 }, b: { hip: [160, 132], arm: fk(150, 150), leg: fk(4, 0, [1, 0.72]), shrug: -1 },
     back: () => bar([[76, 212], [76, 42], [244, 42], [244, 212]], 5), arrowTo: [[214, 140], [214, 118]],
   },
   'prone-y-raise': {
@@ -445,7 +445,7 @@ export const LIBRARY_SCENES: Record<string, Scene> = {
     front: (j) => db(j.hand, 0), arrowTo: [[204, 104], [250, 104]],
   },
   'dead-hang': {
-    view: 'back', muscles: ['onderarm', 'rug'], a: { hip: [160, 137], arm: ik(34, 42, 1), leg: fk(4, 0, [1, 0.72]), shrug: -2 }, b: { hip: [160, 143], arm: ik(34, 42, 1), leg: fk(4, 0, [1, 0.72]), shrug: 6 },
+    view: 'back', muscles: ['onderarm', 'rug'], a: { hip: [160, 137], arm: fk(169, 169), leg: fk(4, 0, [1, 0.72]), shrug: -2 }, b: { hip: [160, 143], arm: fk(169, 169), leg: fk(4, 0, [1, 0.72]), shrug: 4 },
     back: () => bar([[76, 212], [76, 42], [244, 42], [244, 212]], 5), arrowTo: [[214, 112], [214, 136]],
   },
   /* ---------------- FUNCTIONEEL ---------------- */

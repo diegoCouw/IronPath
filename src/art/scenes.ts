@@ -150,7 +150,7 @@ export const BASE_SCENES: Record<string, Scene> = {
   /* ---------------- PULL A ---------------- */
   'pull-up': {
     view: 'back', muscles: ['rug', 'biceps'],
-    a: { hip: [160, 134], arm: ik(44, 42), leg: fk(4, 0, [1, 0.8]) }, b: { hip: [160, 106], arm: ik(44, 42), leg: fk(4, 0, [1, 0.8]) },
+    a: { hip: [160, 135], arm: ik(41, 42, -1), leg: fk(4, 0, [1, 0.8]) }, b: { hip: [160, 98], arm: ik(41, 42, -1, [1, 1.15]), leg: fk(4, 0, [1, 0.8]) },
     back: () => bar([[76, 212], [76, 42], [244, 42], [244, 212]], 5),
     track: (j) => j.hip, off: [64, -16],
   },
@@ -195,7 +195,7 @@ export const BASE_SCENES: Record<string, Scene> = {
   },
   'lat-pulldown': {
     view: 'back', muscles: ['rug', 'biceps'],
-    a: { hip: [160, 156], arm: ik(46, 66), leg: fk(38, -4, [0.5, 0.94]) }, b: { hip: [160, 156], arm: ik(46, 106), leg: fk(38, -4, [0.5, 0.94]) },
+    a: { hip: [160, 156], arm: ik(46, 66, -1), leg: fk(38, -4, [0.5, 0.94]) }, b: { hip: [160, 156], arm: ik(46, 106, -1), leg: fk(38, -4, [0.5, 0.94]) },
     back: (j) => bar([[160, 212], [160, 20]], 7) + wheel([160, 24], 7) + cable([160, 30], [160, j.hand[1]]) + bar([[94, j.hand[1] + 8], [106, j.hand[1]], [214, j.hand[1]], [226, j.hand[1] + 8]], 4) + seatFront(160, 156, false),
     track: hand, off: [36, 0], mirrorArrow: true,
   },
@@ -417,7 +417,7 @@ export const BASE_SCENES: Record<string, Scene> = {
   },
   'chin-up': {
     view: 'side', muscles: ['biceps', 'rug'],
-    a: { hip: [152, 138], torso: 4, arm: ik(164, 41), leg: fk(8, -34), foot: 40 }, b: { hip: [148, 97], torso: -6, arm: ik(164, 41), leg: fk(16, -40), foot: 40 },
+    a: { hip: [152, 138], torso: 4, arm: ik(164, 41), leg: fk(8, -34), foot: 40 }, b: { hip: [152, 92], torso: -6, arm: ik(164, 41), leg: fk(16, -40), foot: 40 },
     back: () => bar([[92, 212], [92, 41], [182, 41]], 5), front: (j) => hub(j.hand), track: (j) => j.hip, off: [44, 0],
   },
   'step-up': {

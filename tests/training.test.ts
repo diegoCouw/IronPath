@@ -62,6 +62,22 @@ describe('schema’s en oefeningen', () => {
     // een oefening uit een standaardschema hoort ook in de bibliotheek bij die categorie
     for (const p of SEED_PROGRAMS) for (const id of p.exerciseIds) expect(SEED_EXERCISES.find((e) => e.id === id)!.categories, `${p.id} ${id}`).toContain(p.category)
   })
+  it('illustraties: bij optrekken gaan de ellebogen omlaag langs het lichaam, bij hangen blijven de armen gestrekt', () => {
+    const at = (k: string, t: number) => joints(mixPose(SCENES[k].a, SCENES[k].b, t), SCENES[k].view)
+    for (const k of ['pull-up', 'assisted-pull-up', 'lat-pulldown']) {
+      const j = at(k, 1)
+      expect(j.elbow[1], `${k}: elleboog onder de hand`).toBeGreaterThan(j.hand[1] + 20)
+      expect(j.elbow[1], `${k}: elleboog onder de schouder`).toBeGreaterThan(j.sh[1] + 15)
+      for (const t of [0.25, 0.5, 0.75]) expect(at(k, t).elbow[0], `${k}: nooit naar binnen`).toBeGreaterThan(j.sh[0] + 25)
+    }
+    for (const k of ['chin-up', 'close-pulldown', 'band-lat-pulldown']) expect(at(k, 1).elbow[1], k).toBeGreaterThan(at(k, 1).sh[1] + 15)
+    for (const k of ['dead-hang', 'scapular-pull-up']) for (const t of [0, 0.5, 1]) {
+      const j = at(k, t)
+      expect(SCENES[k].a.arm.v[0], `${k}: gestrekt`).toBe(SCENES[k].a.arm.v[1])
+      expect(SCENES[k].b.arm.v[0], `${k}: gestrekt`).toBe(SCENES[k].b.arm.v[1])
+      expect(Math.abs(j.hand[1] - 42), `${k}: hand aan de stang`).toBeLessThan(2)
+    }
+  })
   it('illustraties: elke houding is bereikbaar, bevat geen NaN en geen externe bronnen', () => {
     for (const [k, s] of Object.entries(SCENES)) {
       reachIssues.length = 0
