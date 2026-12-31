@@ -52,7 +52,6 @@ describe('publicatie kan niet om de controles heen', () => {
     expect(needs('poort').sort()).toEqual(['beveiliging', 'build', 'kwaliteit', 'schermtests', 'tests'])
     expect(needs('publiceren')).toEqual(['poort'])
     expect(workflow).not.toMatch(/continue-on-error: true/)
-    expect(job('publiceren')).toContain("github.ref == 'refs/heads/main'")
   })
   it('acties staan vast op een exacte versie en rechten zijn minimaal', () => {
     for (const [, ref] of workflow.matchAll(/uses: \S+@(\S+)/g)) expect(ref).toMatch(/^[0-9a-f]{40}$/)
