@@ -2,7 +2,7 @@ import { deleteSession } from '../db/repo'
 import type { Category, Session } from '../db/types'
 import { activePlan } from '../lib/plans'
 import { CATEGORY_LABEL, doneExercises, sessionTitle } from '../lib/session'
-import { useExercises, usePlans, usePrograms, useSessions } from '../lib/store'
+import { useActiveSession, useExercises, useLastDone, usePlans, usePrograms } from '../lib/store'
 import { fmtTime, plural, relDay } from '../lib/util'
 import { Top } from '../ui/bits'
 import { confirmDialog, toast } from '../ui/feedback'
@@ -11,8 +11,6 @@ import { NextCard } from '../ui/NextCard'
 
 export const CATS: Category[] = ['push', 'pull', 'legs', 'fullbody', 'cali']
 const CAT_TEXT: Record<string, string> = { push: 'Borst, schouders, triceps', pull: 'Rug, biceps, core', legs: 'Benen, billen, kuiten, core', fullbody: 'Het hele lichaam in één training', cali: 'Met je eigen lichaamsgewicht' }
-
-const lastOf = (sessions: Session[], pid: string) => sessions.find((s) => s.endedAt && s.programId === pid)
 
 export async function discardSession(s: Session) {
   const ok = await confirmDialog({ title: 'Training weggooien?', body: `${sessionTitle(s)} en alles wat je erin registreerde, wordt verwijderd.`, ok: 'Weggooien', danger: true })
@@ -35,11 +33,10 @@ export function ActiveBanner({ s }: { s: Session }) {
 const Plates = () => <svg viewBox="0 0 128 84" aria-hidden="true"><g fill="currentColor"><rect x="0" y="38" width="128" height="8" opacity=".5" /><rect x="22" y="26" width="17" height="32" rx="5" /><rect x="45" y="15" width="17" height="54" rx="5" /><rect x="68" y="3" width="18" height="78" rx="5" /><rect x="92" y="28" width="8" height="28" rx="3" opacity=".6" /></g></svg>
 
 export function TrainingPage() {
-  const sessions = useSessions()
+  const active = useActiveSession()
   const programs = usePrograms()
   const plans = usePlans()
-  if (!sessions || !programs || !plans) return null
-  const active = sessions.find((s) => !s.endedAt)
+  if (active === undefined || !programs || !plans) return null
   const own = programs.filter((p) => p.kind === 'custom')
   return (
     <>
@@ -54,10 +51,10 @@ export function TrainingPage() {
 }
 
 export function CategoryPage({ cat }: { cat: string }) {
-  const sessions = useSessions()
   const programs = usePrograms()
+  const done = useLastDone((programs ?? []).filter((p) => p.category === cat && p.kind === 'standard').map((p) => p.id))
   const exercises = useExercises()
-  if (!sessions || !programs || !exercises) return null
+  if (!done || !programs || !exercises) return null
   const c = CATS.find((x) => x === cat)
   if (!c) return <Top title="Training" backTo="/training" />
   const byId = new Map(exercises.map((e) => [e.id, e]))
@@ -66,7 +63,7 @@ export function CategoryPage({ cat }: { cat: string }) {
       <Top title={CATEGORY_LABEL[c]} backTo="/training" />
       <p className="sub">Kies een trainingsdag om de oefeningen te bekijken. Je start pas daarna.</p>
       <div className="stack" data-cat={c}>{programs.filter((p) => p.category === c && p.kind === 'standard').map((p) => {
-        const last = lastOf(sessions, p.id)
+        const last = done.get(p.id)
         return (
           <a key={p.id} className="card" href={`#/schema/${p.id}`} style={{ textDecoration: 'none' }}>
             <div className="row"><span className="mark" /><div className="grow"><h2>{p.name}</h2><p className="sub">{p.description}, {last ? `laatst ${relDay(last.startedAt)}` : 'nog niet gedaan'}</p></div><Icon n="chev" size={20} /></div>

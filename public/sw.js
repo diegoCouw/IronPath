@@ -102,6 +102,8 @@ self.addEventListener('fetch', (event) => {
       const hit = await cache.match(req.mode === 'navigate' ? url('index.html') : u.origin + u.pathname)
       if (hit) return hit
     }
+    // Offline cache verdwenen (het systeem ruimde op)? Haal ze op de achtergrond opnieuw binnen.
+    if (req.mode === 'navigate' && !(active && (await caches.has(PREFIX + active)))) event.waitUntil(installVersion().catch(() => {}))
     return fetch(req)
   })())
 })

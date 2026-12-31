@@ -59,15 +59,22 @@ export function FilterBar({ f, set, total }: { f: LibFilter; set: (f: LibFilter)
   )
 }
 
-/** Toont lange lijsten in stukken, zodat de telefoon niet alle illustraties tegelijk moet tekenen. */
-export function Chunked<T>({ items, start, onGrow, children }: { items: T[]; start: number; onGrow?: (n: number) => void; children: (x: T) => ReactNode }) {
-  const [n, setN] = useState(start)
+/** Hoeveel er nu getoond wordt, en een onzichtbaar eindpunt dat bij het scrollen meer laadt. */
+export function useGrow(total: number, start: number, reset = '', onGrow?: (n: number) => void): [number, ReactNode] {
+  const [s, setS] = useState({ n: start, reset })
+  const n = s.reset === reset ? s.n : start
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (n >= items.length) return
-    const o = new IntersectionObserver(([e]) => { if (e.isIntersecting) setN((x) => { const y = x + 24; onGrow?.(y); return y }) }, { rootMargin: '700px' })
+    if (n >= total) return
+    const o = new IntersectionObserver(([e]) => { if (e.isIntersecting) { onGrow?.(n + 24); setS({ n: n + 24, reset }) } }, { rootMargin: '700px' })
     o.observe(end.current!)
     return () => o.disconnect()
-  }, [n, items.length])
-  return <>{items.slice(0, n).map(children)}{n < items.length && <div ref={end} style={{ height: 1, gridColumn: '1 / -1' }} />}</>
+  }, [n, total, reset])
+  return [n, n < total && <div key="end" ref={end} style={{ height: 1, gridColumn: '1 / -1' }} />]
+}
+
+/** Toont lange lijsten in stukken, zodat de telefoon niet alle illustraties tegelijk moet tekenen. */
+export function Chunked<T>({ items, start, onGrow, children }: { items: T[]; start: number; onGrow?: (n: number) => void; children: (x: T) => ReactNode }) {
+  const [n, end] = useGrow(items.length, start, '', onGrow)
+  return <>{items.slice(0, n).map(children)}{end}</>
 }

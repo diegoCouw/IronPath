@@ -4,6 +4,7 @@ import type { Category, Day, Session, SessionExercise } from '../db/types'
 import { back } from '../lib/router'
 import { compare, doneExercises, durationMs, findPrevious, comparable, fmtSet, isWeighted, sessionTitle, setCount, topSet, unitLabel } from '../lib/session'
 import { useSessions } from '../lib/store'
+import { useGrow } from '../ui/LibraryFilter'
 import { fmtDate, fmtDuration, fmtLong, fmtTime, localDate, plural } from '../lib/util'
 import { ArtThumb } from '../ui/Art'
 import { Note, Seg, Top } from '../ui/bits'
@@ -26,46 +27,67 @@ export function SessionRow({ s }: { s: Session }) {
   )
 }
 
+const monthName = new Intl.DateTimeFormat('nl-BE', { month: 'long', year: 'numeric' })
+function byMonth(list: Session[]): [string, Session[]][] {
+  const out: [string, Session[]][] = []
+  for (const s of list) {
+    const k = monthName.format(new Date(s.startedAt))
+    if (out.at(-1)?.[0] === k) out.at(-1)![1].push(s)
+    else out.push([k, [s]])
+  }
+  return out
+}
+function overview(list: Session[]) {
+  const months = new Map<string, number>()
+  const used = new Map<string, { id: string; name: string; muscle: string; art: string | null; n: number; last: string }>()
+  for (const s of list) {
+    const k = monthName.format(new Date(s.startedAt))
+    months.set(k, (months.get(k) ?? 0) + 1)
+    for (const e of doneExercises(s)) {
+      const u = used.get(e.exerciseId)
+      if (u) u.n++
+      else used.set(e.exerciseId, { id: e.exerciseId, name: e.name, muscle: e.muscle, art: e.art, n: 1, last: s.startedAt })
+  }
+  }
+  return { months, used }
+}
+
+
 export function HistoryPage() {
   const sessions = useSessions()
   const [f, setF] = useState(saved)
-  if (!sessions) return null
+  return sessions ? <HistoryList sessions={sessions} f={f} setF={setF} /> : null
+}
+
+function HistoryList({ sessions, f, setF }: { sessions: Session[]; f: typeof saved; setF: (f: typeof saved) => void }) {
   const upd = (p: Partial<typeof f>) => { saved = { ...f, ...p }; setF(saved) }
-  const finished = sessions.filter((s) => s.endedAt)
-  const list = finished.filter((s) => {
+  const finished = useMemo(() => sessions.filter((s) => s.endedAt), [sessions])
+  const list = useMemo(() => finished.filter((s) => {
     const d = localDate(new Date(s.startedAt))
     return (f.cat === 'all' || s.category === f.cat) && (f.day === 'all' || (f.day === 'own' ? s.day === null : s.day === f.day)) && (!f.from || d >= f.from) && (!f.to || d <= f.to)
-  })
+  }), [finished, f])
+  const [shown, end] = useGrow(list.length, 40, JSON.stringify(f))
+  const { months, used } = useMemo(() => overview(list), [list])
   const active = f.cat !== 'all' || f.day !== 'all' || !!f.from || !!f.to
-  const months = new Map<string, Session[]>()
-  for (const s of list) {
-    const k = new Intl.DateTimeFormat('nl-BE', { month: 'long', year: 'numeric' }).format(new Date(s.startedAt))
-    months.set(k, [...(months.get(k) ?? []), s])
-  }
   if (!finished.length) return <><Top title="Historiek" /><div className="card empty"><Icon n="history" size={40} /><h2>Nog geen trainingen</h2><p>Zodra je een training afrondt, vind je ze hier terug met alle sets en gewichten.</p><a className="btn" href="#/training">Naar Training</a></div></>
-  const used = new Map<string, { id: string; name: string; muscle: string; art: string | null; n: number; last: string }>()
-  for (const s of list) for (const e of doneExercises(s)) {
-    const u = used.get(e.exerciseId)
-    if (u) u.n++
-    else used.set(e.exerciseId, { id: e.exerciseId, name: e.name, muscle: e.muscle, art: e.art, n: 1, last: s.startedAt })
-  }
   return (
     <>
       <Top title="Historiek" />
       <Seg label="Weergave" value={f.view} onChange={(view) => upd({ view })} options={[['sessions', 'Trainingen'], ['exercises', 'Per oefening']]} />
       <section className="card" aria-label="Filters">
         <Seg wrap label="Categorie" value={f.cat} onChange={(cat) => upd({ cat })} options={[['all', 'Alles'], ['push', 'Push'], ['pull', 'Pull'], ['legs', 'Legs'], ['fullbody', 'Full Body'], ['cali', 'Calisthenics'], ['mix', 'Gemengd']]} />
+        <details open={f.day !== 'all' || !!f.from || !!f.to}><summary>Dag en periode</summary><div className="stack" style={{ paddingTop: 10 }}>
         <Seg label="Trainingsdag" value={f.day} onChange={(day) => upd({ day })} options={[['all', 'Alle'], ['A', 'A'], ['B', 'B'], ['C', 'C'], ['own', 'Eigen']]} />
         <div className="btns" style={{ gridTemplateColumns: '1fr 1fr' }}>
           <div className="field"><label htmlFor="h-from">Van</label><input id="h-from" type="date" className="input" value={f.from} max={f.to || undefined} onChange={(e) => upd({ from: e.target.value })} /></div>
-          <div className="field"><label htmlFor="h-to">Tot en met</label><input id="h-to" type="date" className="input" value={f.to} min={f.from || undefined} onChange={(e) => upd({ to: e.target.value })} /></div></div>
+          <div className="field"><label htmlFor="h-to">Tot en met</label><input id="h-to" type="date" className="input" value={f.to} min={f.from || undefined} onChange={(e) => upd({ to: e.target.value })} /></div></div></div></details>
         {active && <button className="btn soft small" onClick={() => upd({ cat: 'all', day: 'all', from: '', to: '' })}>Filters wissen</button>}
       </section>
       {!list.length && <p className="sub">Geen trainingen gevonden met deze filters.</p>}
-      {f.view === 'sessions' ? [...months].map(([m, ss]) => (
-        <section key={m} className="stack"><div className="between"><h2>{m[0].toUpperCase() + m.slice(1)}</h2><span className="sub">{plural(ss.length, 'training', 'trainingen')}</span></div>
+      {f.view === 'sessions' ? <>{byMonth(list.slice(0, shown)).map(([m, ss]) => (
+        <section key={m} className="stack"><div className="between"><h2>{m[0].toUpperCase() + m.slice(1)}</h2><span className="sub">{plural(months.get(m) ?? ss.length, 'training', 'trainingen')}</span></div>
           <div className="card flush list">{ss.map((s) => <SessionRow key={s.id} s={s} />)}</div></section>
-      )) : list.length > 0 && <div className="card flush list">{[...used.values()].sort((a, b) => a.name.localeCompare(b.name, 'nl')).map((u) => (
+      ))}{end}</> : list.length > 0 && <div className="card flush list">{[...used.values()].sort((a, b) => a.name.localeCompare(b.name, 'nl')).map((u) => (
         <a key={u.id} className="item" href={`#/evolutie/${encodeURIComponent(u.id)}`}><span className="thumb"><ArtThumb art={u.art} id={u.id} /></span><span className="grow"><strong>{u.name}</strong><span className="sub">{u.n} keer, laatst op {fmtDate(u.last)}</span></span><Icon n="chev" size={18} className="chev" /></a>
       ))}</div>}
     </>
@@ -96,14 +118,14 @@ export function HistoryDetail({ id }: { id: string }) {
         <div className="stat"><span className="lbl">Oefeningen</span><span className="val">{doneExercises(s).length}<small>van {s.exercises.length}</small></span></div>
         <div className="stat" style={{ gridColumn: 'auto / span 1' }}><span className="lbl">Sets</span><span className="val">{setCount(s)}</span></div>
         <div className="stat"><span className="lbl">Cardio</span><span className="val">{s.cardio.reduce((n, c) => n + c.minutes, 0)}<small>min</small></span></div></div>
-      <div className="stack">{s.exercises.map((e) => {
+      <div className="stack"><h2 className="vh">Oefeningen</h2>{s.exercises.map((e) => {
         if (e.status !== 'done') return null
         const prev = findPrevious(sessions, e, s.startedAt, s)
         const c = prev ? compare(e, prev.exercise) : null
         return (
           <section key={e.id} className="card">
             <div className="row" style={{ alignItems: 'flex-start' }}><button className="thumb" style={{ border: 0, padding: 0 }} aria-label={`Info over ${e.name}`} onClick={() => setInfo(e)}><ArtThumb art={e.art} id={e.exerciseId} /></button>
-              <div className="grow"><h3>{e.name}</h3><p className="sub">{e.variant && `Variant: ${e.variant.toLowerCase()}, `}{e.load === 'body' ? (isWeighted(e) ? 'met extra gewicht' : 'lichaamsgewicht') : e.muscle}, {plural(e.sets.length, 'set', 'sets')}</p></div>
+              <div className="grow"><h3>{e.name}</h3><p className="sub">{e.variant && `Variant: ${e.variant.toLowerCase()}, `}{e.load === 'body' ? (isWeighted(e) ? 'met extra gewicht' : e.exerciseId.startsWith('band-') ? 'zonder kg' : 'lichaamsgewicht') : e.muscle}, {plural(e.sets.length, 'set', 'sets')}</p></div>
               <a className="icon-btn" aria-label={`${e.name} aanpassen`} href={`#/sessie/${s.id}/oefening/${e.id}`}><Icon n="edit" size={21} /></a></div>
             <table><tbody>{e.sets.map((x, i) => <tr key={x.id}><td>Set {i + 1}</td><td className="r" style={{ fontWeight: 620 }}>{fmtSet(x, e)}</td></tr>)}</tbody></table>
             {e.note && <p className="sub">“{e.note}”</p>}
@@ -153,7 +175,7 @@ export function ExerciseProgress({ id }: { id: string }) {
   const same = mine.filter((r) => comparable(r.e, cur))
   // Zonder extra gewicht zegt het topgewicht niets: toon dan de herhalingen
   const m = metric ?? (cur.load === 'body' && !same.some((r) => isWeighted(r.e)) ? 'reps' : 'top')
-  const pts = [...same].reverse().map(({ s, e }) => ({ id: s.id, date: localDate(new Date(s.startedAt)), value: m === 'top' ? topSet(e.sets)?.weightKg ?? 0 : e.sets.reduce((n, x) => n + (x.reps ?? 0), 0) }))
+  const pts = [...same].reverse().map(({ s, e }) => ({ id: s.id, date: localDate(new Date(s.startedAt)), value: m === 'top' ? topSet(e)?.weightKg ?? 0 : e.sets.reduce((n, x) => n + (x.reps ?? 0), 0) }))
   const word = unitLabel(cur.unit)
   return (
     <>

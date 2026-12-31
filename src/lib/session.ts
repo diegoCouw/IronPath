@@ -1,10 +1,18 @@
 import type { Exercise, Program, Session, SessionExercise, WorkoutSet } from '../db/types'
 import { CATEGORY_NAMES } from '../data/meta'
+import { ASSISTED } from '../data/coach'
 import { nowIso, num, signed, uid } from './util'
 
 export const CATEGORY_LABEL = CATEGORY_NAMES
 export const CARDIO_LABEL = { bike: 'Fietsen', run: 'Lopen', row: 'Roeien' } as const
 export const sessionTitle = (s: { title: string } | { name: string }) => ('title' in s ? s.title : s.name)
+
+/** Momentopname van één oefening. null als de oefening niet meer bestaat. */
+export function snapshot(e: Exercise | undefined, variantId: string | null = null): SessionExercise | null {
+  if (!e || e.deletedAt) return null
+  const v = e.variants.find((x) => x.id === variantId)
+  return { id: uid(), exerciseId: e.id, name: e.name, muscle: e.muscle, art: e.art, load: e.load, unit: e.unit, variantId: v?.id ?? null, variant: v?.name ?? '', status: 'open', sets: [], note: '' }
+}
 
 /** Een momentopname van het schema: latere wijzigingen aan schema of bibliotheek raken deze sessie niet. */
 export function buildSession(p: Program, exercises: Map<string, Exercise>): Session {
@@ -12,12 +20,7 @@ export function buildSession(p: Program, exercises: Map<string, Exercise>): Sess
   return {
     id: uid(), programId: p.id, title: p.name, category: p.category, day: p.day, startedAt: t, endedAt: null, outcome: null, plan: null, updatedAt: t,
     cardio: [], complaints: null, notes: [],
-    exercises: p.items.flatMap((i): SessionExercise[] => {
-      const e = exercises.get(i.exerciseId)
-      if (!e || e.deletedAt) return []
-      const v = e.variants.find((x) => x.id === i.variantId)
-      return [{ id: uid(), exerciseId: e.id, name: e.name, muscle: e.muscle, art: e.art, load: e.load, unit: e.unit, variantId: v?.id ?? null, variant: v?.name ?? '', status: 'open', sets: [], note: '' }]
-    }),
+    exercises: p.items.map((i) => snapshot(exercises.get(i.exerciseId), i.variantId)).filter((e) => e !== null),
   }
 }
 
@@ -46,6 +49,15 @@ export const findProblems = (s: Session): SetProblem[] =>
 export function finishSession(s: Session, at = nowIso(), outcome: 'completed' | 'aborted' = 'completed'): Session {
   return { ...s, endedAt: at, outcome, updatedAt: at, exercises: s.exercises.map((e) => ({ ...e, status: e.sets.length ? 'done' : 'skipped' })) }
 }
+
+/** Zo lang mag er niets geregistreerd zijn voor we aannemen dat je vergat af te ronden. */
+export const FORGOTTEN_MS = 2 * 3600000
+/** Vergeten af te ronden? Dan eindigt de training bij je laatste registratie, niet uren later. */
+export const endTime = (s: Pick<Session, 'startedAt' | 'updatedAt'>, now = nowIso()) =>
+  Date.parse(now) - Date.parse(s.updatedAt) > FORGOTTEN_MS && s.updatedAt >= s.startedAt ? s.updatedAt : now
+
+/** Iets geregistreerd? Enkel dan kan een training 'afgerond' zijn. */
+export const hasWork = (s: Pick<Session, 'exercises' | 'cardio'>) => s.cardio.length > 0 || s.exercises.some((e) => e.sets.length > 0)
 
 export const durationMs = (s: Session, now = Date.now()) => (s.endedAt ? Date.parse(s.endedAt) : now) - Date.parse(s.startedAt)
 export const doneExercises = (s: Session) => s.exercises.filter((e) => e.status === 'done')
@@ -78,16 +90,20 @@ export function findPrevious(sessions: Session[], cur: SessionExercise, before: 
 }
 
 const valid = (sets: WorkoutSet[]) => sets.filter((s) => validWeight(s.weightKg) && validReps(s.reps)) as { id: string; weightKg: number; reps: number }[]
-export function topSet(sets: WorkoutSet[]) {
-  return valid(sets).reduce<{ weightKg: number; reps: number } | null>((b, s) => (!b || s.weightKg > b.weightKg || (s.weightKg === b.weightKg && s.reps > b.reps) ? s : b), null)
+/** Bij een assistentietoestel is het genoteerde gewicht tegengewicht: minder is daar zwaarder. */
+export const isAssisted = (e: Pick<SessionExercise, 'exerciseId'>) => ASSISTED.has(e.exerciseId)
+/** Zwaarste set; bij gelijk gewicht die met de meeste herhalingen. */
+export function topSet(e: Pick<SessionExercise, 'exerciseId' | 'sets'>) {
+  const k = isAssisted(e) ? -1 : 1
+  return valid(e.sets).reduce<{ weightKg: number; reps: number } | null>((b, s) => (!b || k * s.weightKg > k * b.weightKg || (s.weightKg === b.weightKg && s.reps > b.reps) ? s : b), null)
 }
 
 export interface Comparison { topDiff: number; repsDiff: number; setsDiff: number; repsAtTopDiff: number | null; highlights: string[] }
 export function compare(cur: SessionExercise, prev: SessionExercise): Comparison | null {
   const a = valid(prev.sets)
   const b = valid(cur.sets)
-  const ta = topSet(prev.sets)
-  const tb = topSet(cur.sets)
+  const ta = topSet(prev)
+  const tb = topSet(cur)
   if (!ta || !tb) return null
   const sum = (x: { reps: number }[]) => x.reduce((n, s) => n + s.reps, 0)
   const topDiff = tb.weightKg - ta.weightKg
@@ -96,7 +112,8 @@ export function compare(cur: SessionExercise, prev: SessionExercise): Comparison
   const repsAtTopDiff = topDiff === 0 ? tb.reps - ta.reps : null
   const word = cur.unit === 'seconds' ? 'seconden' : 'herhalingen'
   const highlights: string[] = []
-  if (topDiff > 0) highlights.push(`Meer gewicht: ${signed(topDiff, 2)} kg`)
+  if (isAssisted(cur)) { if (topDiff < 0) highlights.push(`Minder hulp: ${signed(topDiff, 2)} kg tegengewicht`) }
+  else if (topDiff > 0) highlights.push(`Meer gewicht: ${signed(topDiff, 2)} kg`)
   if (repsAtTopDiff && repsAtTopDiff > 0) highlights.push(`Meer ${word} op je topgewicht: ${signed(repsAtTopDiff, 0)}`)
   else if (repsDiff > 0) highlights.push(`Meer ${word} in totaal: ${signed(repsDiff, 0)}`)
   if (setsDiff > 0) highlights.push(`Meer sets: ${signed(setsDiff, 0)}`)

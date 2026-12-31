@@ -23,7 +23,7 @@ export function Sheet({ title, onClose, children, dismissable = true }: { title:
 
 /* ---------- bevestiging en meldingen ---------- */
 interface Ask { id: string; title: string; body?: ReactNode; ok: string; cancel: string; danger: boolean; resolve: (v: boolean) => void }
-interface Toast { id: string; text: string }
+interface Toast { id: string; text: string; bad?: boolean }
 let state: { asks: Ask[]; toasts: Toast[] } = { asks: [], toasts: [] }
 const subs = new Set<() => void>()
 const set = (p: Partial<typeof state>) => { state = { ...state, ...p }; subs.forEach((f) => f()) }
@@ -32,10 +32,10 @@ const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f
 export const confirmDialog = (o: { title: string; body?: ReactNode; ok: string; cancel?: string; danger?: boolean }) =>
   new Promise<boolean>((resolve) => set({ asks: [...state.asks, { id: uid(), cancel: 'Annuleren', danger: false, ...o, resolve }] }))
 
-export function toast(text: string) {
-  const t = { id: uid(), text }
+export function toast(text: string, bad = false) {
+  const t = { id: uid(), text, bad }
   set({ toasts: [...state.toasts.slice(-1), t] })
-  setTimeout(() => set({ toasts: state.toasts.filter((x) => x.id !== t.id) }), 3200)
+  setTimeout(() => set({ toasts: state.toasts.filter((x) => x.id !== t.id) }), bad ? 7000 : 3200)
 }
 
 export function FeedbackHost() {
@@ -53,7 +53,7 @@ export function FeedbackHost() {
           </div>
         </Sheet>
       )}
-      <div className="toasts" role="status">{s.toasts.map((t) => <div key={t.id} className="toast"><Icon n="check" size={20} />{t.text}</div>)}</div>
+      <div className="toasts" role="status">{s.toasts.map((t) => <div key={t.id} className={`toast ${t.bad ? 'bad' : ''}`}><Icon n={t.bad ? 'warn' : 'check'} size={20} />{t.text}</div>)}</div>
     </>
   )
 }

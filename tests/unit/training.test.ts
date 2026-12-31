@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import { joints, mixPose, reachIssues, renderScene } from '../src/art/rig'
-import { SCENES } from '../src/art'
-import { MUSCLES, SEED_EXERCISES, SEED_PROGRAMS } from '../src/data/exercises'
-import { EQUIPMENT_NAMES, EXERCISE_CATEGORIES, MUSCLE_GROUPS } from '../src/data/meta'
-import { db } from '../src/db/db'
-import { addChecklistItem, activeChecklist, deleteChecklistItem, deleteExercise, ensureSeed, resetProgram, saveExercise, saveSettings, closeSession, copyProgram, deleteProgram, resetExercise, saveProgram, setProgramItems, startSession, toggleFavorite, updateSession } from '../src/db/repo'
-import type { Session, SessionExercise, WorkoutSet } from '../src/db/types'
-import { compare, findPrevious, findProblems, finishSession, fmtSet } from '../src/lib/session'
+import { joints, mixPose, reachIssues, renderScene } from '../../src/art/rig'
+import { SCENES } from '../../src/art'
+import { MUSCLES, SEED_EXERCISES, SEED_PROGRAMS } from '../../src/data/exercises'
+import { EQUIPMENT_NAMES, EXERCISE_CATEGORIES, MUSCLE_GROUPS } from '../../src/data/meta'
+import { db } from '../../src/db/db'
+import { addChecklistItem, activeChecklist, deleteChecklistItem, deleteExercise, ensureSeed, resetProgram, saveExercise, saveSettings, closeSession, copyProgram, deleteProgram, resetExercise, saveProgram, setProgramItems, startSession, toggleFavorite, updateSession } from '../../src/db/repo'
+import type { Session, SessionExercise, WorkoutSet } from '../../src/db/types'
+import { compare, findPrevious, findProblems, finishSession, fmtSet } from '../../src/lib/session'
 
 const set = (weightKg: number | null, reps: number | null): WorkoutSet => ({ id: crypto.randomUUID(), weightKg, reps })
 const ex = (p: Partial<SessionExercise>): SessionExercise => ({ id: 'x', exerciseId: 'bench-press', name: 'B', muscle: 'Borst', art: null, load: 'total', unit: 'reps', variantId: null, variant: '', status: 'done', sets: [], note: '', ...p })

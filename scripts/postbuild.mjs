@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { parseChangelog } from './changelog.mjs'
-import { appVersion } from './version.mjs'
+import { appVersion, builtAt } from './version.mjs'
 
 const dist = new URL('../dist/', import.meta.url).pathname
 const version = appVersion()
@@ -21,7 +21,7 @@ const files = readdirSync(dist, { recursive: true, withFileTypes: true })
   .sort()
   .map((url) => ({ url, hash: createHash('sha256').update(readFileSync(join(dist, url))).digest('hex') }))
 
-writeFileSync(join(dist, 'version.json'), JSON.stringify({ version, builtAt: new Date().toISOString(), changelog }))
+writeFileSync(join(dist, 'version.json'), JSON.stringify({ version, builtAt: builtAt(), changelog }))
 writeFileSync(join(dist, 'precache.json'), JSON.stringify({ version, files }))
 writeFileSync(join(dist, '.nojekyll'), '')
 console.log(`IronPath ${version}: ${files.length} bestanden voor offline gebruik`)

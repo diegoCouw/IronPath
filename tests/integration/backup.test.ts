@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { db } from '../src/db/db'
-import { activatePlan, ensureSeed, saveSettings, toggleFavorite, startSession, updateSession } from '../src/db/repo'
-import type { Measurement } from '../src/db/types'
-import { backupFileName, backupState, createBackup, importBackup, localRows, parseBackup, planMerge } from '../src/lib/backup'
-import { finishSession } from '../src/lib/session'
+import { db } from '../../src/db/db'
+import { activatePlan, ensureSeed, saveSettings, toggleFavorite, startSession, updateSession } from '../../src/db/repo'
+import type { Measurement } from '../../src/db/types'
+import { backupFileName, backupState } from '../../src/lib/backup-info'
+import { createBackup, importBackup, localRows, parseBackup, planMerge } from '../../src/lib/backup'
+import { finishSession } from '../../src/lib/session'
 
 const m = (id: string, kg: number, updatedAt = '2026-01-01T00:00:00.000Z'): Measurement => ({ id, date: '2026-01-01', weightKg: kg, bodyFatPct: 20, waistCm: null, createdAt: updatedAt, updatedAt })
 const dump = async () => JSON.stringify((await createBackup()).data)

@@ -4,7 +4,9 @@ import { ensureSeed } from '../db/repo'
 import { migrate1to2, type Rows1 } from '../db/migrate'
 import type { ChecklistItem, Exercise, Favorite, Measurement, Plan, Program, Session, Settings } from '../db/types'
 import { activePlan, stop } from './plans'
+import { finishSession } from './session'
 import { APP_VERSION } from './version'
+import { backupFileName } from './backup-info'
 import { isValidDate, nowIso, uid } from './util'
 
 /** Verhoog bij een wijziging van het back-upformaat en voeg een stap toe aan MIGRATIONS. */
@@ -75,13 +77,6 @@ const TABLES = () => LISTS.map((k) => db.table(k))
 
 /* ---------- export ---------- */
 
-/** gebruikersnaam-dd-mm-yyyy.json, veilig voor iOS, Windows en macOS */
-export function backupFileName(username: string, d = new Date()): string {
-  const safe = username.normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e]/g, '').trim().replace(/\s+/g, '_').replace(/^\.+|\.+$/g, '') || 'IronPath'
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${[...safe].slice(0, 60).join('')}-${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()}.json`
-}
-
 export async function createBackup(): Promise<Backup> {
   return db.transaction('r', [db.settings, ...TABLES()], async () => ({
     app: 'IronPath' as const, formatVersion: BACKUP_FORMAT as 2, appVersion: APP_VERSION, exportedAt: nowIso(),
@@ -116,7 +111,14 @@ export function parseBackup(text: string): Backup {
     const ids = r.data.data[k].map((x) => x.id)
     if (new Set(ids).size !== ids.length) throw new BackupError(`Het bestand bevat dubbele ID’s (bij: ${k}).`)
   }
+  closeExtraSessions(r.data.data.sessions)
   return r.data
+}
+
+/** Er loopt hoogstens één training tegelijk. Staan er meer open in het bestand, dan blijft de nieuwste lopen. */
+function closeExtraSessions(sessions: Backup['data']['sessions']) {
+  const open = sessions.filter((s) => !s.endedAt).sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+  for (const s of open.slice(1)) Object.assign(s, finishSession(s as Session, s.updatedAt < s.startedAt ? s.startedAt : s.updatedAt, 'aborted'))
 }
 
 /* ---------- samenvoegen ---------- */
@@ -176,10 +178,11 @@ export async function createRestorePoint(reason: string) {
  */
 export async function importBackup(b: Backup, mode: 'replace' | 'merge', reason?: string) {
   // Op een nieuw toestel is er nog niets om te bewaren.
-  if ((await db.settings.get('settings'))?.setupDone)
-  await createRestorePoint(reason ?? (mode === 'replace' ? 'Voor vervangen door back-up' : 'Voor samenvoegen met back-up'))
+  if ((await db.settings.get('settings'))?.setupDone) await createRestorePoint(reason ?? (mode === 'replace' ? 'Voor vervangen door back-up' : 'Voor samenvoegen met back-up'))
   await db.transaction('rw', [db.settings, db.meta, ...TABLES()], async () => {
     await db.meta.put({ key: 'plansSeeded', value: true })
+    // Valt de app uit vlak na de import, dan vult de volgende start de standaardinhoud alsnog aan
+    await db.meta.delete('seedVersion')
     if (mode === 'replace') {
       const cur = await db.settings.get('settings')
       for (const t of TABLES()) await t.clear()
@@ -227,12 +230,4 @@ export async function exportBackup(forceDownload = false): Promise<{ result: Exp
   }
   await db.settings.update('settings', { lastExportAt: now.toISOString() })
   return { result, name }
-}
-
-export const BACKUP_MAX_DAYS = 30
-/** Zonder back-up telt de maand vanaf het eerste gebruik, zodat een nieuwe gebruiker niet meteen een melding krijgt. */
-export function backupState(s: { lastExportAt: string | null; firstUseAt: string | null }, now = Date.now()): { due: boolean; days: number | null } {
-  const from = s.lastExportAt ?? s.firstUseAt
-  const ms = from ? now - Date.parse(from) : 0
-  return { due: ms > BACKUP_MAX_DAYS * 86400000, days: s.lastExportAt ? Math.max(0, Math.floor(ms / 86400000)) : null }
 }

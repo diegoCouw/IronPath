@@ -3,6 +3,18 @@
 Dit bestand is de bron voor het updatevenster in de app. Schrijf elke regel voor een gewone gebruiker.
 Formaat per versie: `## [MAJOR.MINOR.PATCH] - JJJJ-MM-DD`, gevolgd door regels die met `- ` beginnen.
 
+## [1.2.0] - 2026-12-31
+
+- Sets registreren in één tik: herhaal je vorige set, of begin zoals de vorige keer.
+- Toestel bezet of voelt een oefening niet goed? Vervang ze tijdens je training, of voeg er een toe. Je schema blijft zoals het is.
+- Elke oefening toont nu alternatieven, een richtlijn voor sets en herhalingen, en waar ze veel van vraagt, zoals je knieën of onderrug.
+- Bij elke training zie je hoelang ze ongeveer duurt en welke spieren ze traint.
+- Schema's verbeterd: Legs C traint nu ook je hamstrings, en Legs B met Romanian deadlifts volgt niet meer meteen op je deadlifttraining. Wat je zelf aanpaste, blijft zoals het was.
+- De app blijft vlot, ook met honderden trainingen in je historiek.
+- Een notitie die je vergeet te bewaren, gaat niet meer verloren. Vergeet je een training af te ronden, dan klopt de duur toch.
+- Gaat er iets mis, dan kan je altijd nog een back-up maken en de nieuwste versie ophalen.
+- Verbeterd: de assisted pull-up toont minder tegengewicht nu als vooruitgang.
+
 ## [1.1.2] - 2026-12-31
 
 - Illustraties verbeterd: bij pull-ups, chin-ups en lat pulldowns gaan de ellebogen nu correct omlaag langs het lichaam.

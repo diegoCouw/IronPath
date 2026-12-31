@@ -10,7 +10,7 @@ Alles wordt lokaal op je toestel bewaard: geen account, geen cloud, geen trackin
 - **Metingen:** gewicht, vetpercentage en taille, met vetmassa, vetvrije massa, BMI, verschillen en grafieken.
 - **Fysieke status:** indicatieve beoordeling volgens leeftijd en referentiecategorie, met bronvermelding.
 - **Vijftien standaardtrainingen:** Push, Pull, Legs (6 oefeningen), Full Body (8) en Calisthenics (6), telkens A, B en C.
-- **Bibliotheek met 173 oefeningen**, elk met een bewegende illustratie, stappen, aandachtspunten, fouten en makkelijkere of moeilijkere vormen. Zoeken, filteren, favorieten en eigen oefeningen met foto.
+- **Bibliotheek met 173 oefeningen**, elk met een bewegende illustratie, stappen, aandachtspunten, fouten en makkelijkere of moeilijkere vormen. Met alternatieven, richtlijnen, zoeken, filteren, favorieten en eigen oefeningen met foto.
 - **Mijn trainingen:** eigen trainingen samenstellen, dupliceren en uitvoeren zoals een standaardtraining.
 - **Trainingsreeksen:** je eigen volgorde van standaard- en eigen trainingen. Het dashboard toont altijd de volgende.
 - **Registreren:** sets, gewicht, herhalingen of seconden, varianten, cardio, notities en klachten.
@@ -53,7 +53,7 @@ Zet nooit een back-upbestand in deze repository: die is publiek.
 3. Zet bovenaan in `CHANGELOG.md` een nieuw stuk `## [x.y.z] - JJJJ-MM-DD` met regels in gewone taal. Dat is wat je in het updatevenster ziet.
 4. Commit en push naar `main`.
 
-GitHub Actions controleert, test, bouwt en publiceert. Klopt er iets niet, dan blijft de vorige versie online. De commitcode in het versienummer (`1.2.3+abc1234`) wordt automatisch toegevoegd. Push je zonder het versienummer te verhogen, dan meldt de app een kleine onderhoudsupdate.
+GitHub Actions controleert, test, bouwt en publiceert. Faalt er één verplichte controle, dan wordt er niets gepubliceerd en blijft de vorige versie online. Wat er gecontroleerd wordt, staat in [docs/KWALITEIT.md](docs/KWALITEIT.md). De commitcode in het versienummer (`1.2.3+abc1234`) wordt automatisch toegevoegd. Push je zonder het versienummer te verhogen, dan meldt de app een kleine onderhoudsupdate.
 
 Meer uitleg over GitHub Pages staat in [docs/GITHUB-PAGES.md](docs/GITHUB-PAGES.md).
 
@@ -65,6 +65,8 @@ Eigen oefeningen maak je gewoon in de app. Een nieuwe standaardoefening bestaat 
 2. een tekening met hetzelfde id in `src/art/library-scenes.ts`; controleer ze met `npx vite-node scripts/contact-sheet.ts`;
 3. een hogere `SEED_VERSION` in `src/data/exercises.ts`.
 
+Voeg de oefening ook toe aan een bewegingspatroon in `src/data/coach.ts`; daar komen de alternatieven vandaan.
+
 Bestaande id's verander je nooit: historiek, trainingen en back-ups verwijzen ernaar. Bij een update krijgen alleen onaangepaste standaardoefeningen de nieuwe tekst. Eigen en aangepaste oefeningen blijven zoals ze zijn. De tests controleren of elke oefening volledig is.
 
 ## Lokaal werken
@@ -74,7 +76,8 @@ Je hebt [Node.js](https://nodejs.org) 22 of nieuwer nodig. Op Windows kan je dub
 ```bash
 npm install
 npm run dev        # ontwikkelen op http://localhost:5173
-npm test           # tests van de logica
+npm test           # unit-, integratie- en componenttests
+npm run check      # alle controles zoals op GitHub, voor je pusht
 npm run build      # productieversie in dist/
 npm run preview    # productieversie lokaal bekijken
 npx playwright install chromium webkit   # eenmalig, voor de schermtests
@@ -88,13 +91,15 @@ React, TypeScript, Vite, Dexie (IndexedDB), Zod, d3-scale en d3-shape.
 
 | Map | Inhoud |
 |---|---|
-| `src/data` | Oefeningenbibliotheek, schema's, checklist en referentiewaarden |
+| `src/data` | Oefeningenbibliotheek, schema's, trainingskennis (`coach.ts`), checklist en referentiewaarden |
 | `src/art` | Tekenrig en houdingen van de illustraties |
 | `src/db` | Databaseschema (overzicht van alle entiteiten in `types.ts`), migraties en opslag |
 | `src/lib` | Berekeningen, vergelijkingen, trainingsreeksen (`plans.ts`), back-up en updates |
 | `src/pages`, `src/ui` | Schermen en bouwstenen |
 | `public/sw.js` | Service worker |
-| `scripts` | Versie, changelog, iconen en `contact-sheet.ts` om alle illustraties samen te bekijken |
+| `tests` | `unit`, `integration` (database, migraties, back-up) en `components` |
+| `e2e`, `live` | Schermtests, en de controle van de gepubliceerde app |
+| `scripts` | Versie, changelog, iconen, controles van repository en build, en `contact-sheet.ts` om alle illustraties samen te bekijken |
 
 **Waarom een eigen service worker?** Een standaard-PWA activeert een nieuwe versie vanzelf zodra alle vensters dicht zijn. Hier wijst de service worker naar één actieve versie. Een nieuwe versie wordt pas na *Update nu* apart gedownload, bestand per bestand gecontroleerd en dan in één stap geactiveerd. Mislukt er iets, dan blijft de oude versie staan.
 

@@ -9,7 +9,7 @@
 
 :root {
   color-scheme: light;
-  --bg: #e8edf1; --surface: #ffffff; --raised: #f2f5f8; --ink: #18222c; --ink2: #536170; --line: #d2dae1;
+  --bg: #e8edf1; --surface: #ffffff; --raised: #f2f5f8; --ink: #18222c; --ink2: #4c5a69; --line: #d2dae1;
   --push: #d13626; --push-on: #ffffff; --pull: #1f6bd0; --pull-on: #ffffff; --legs: #e3a712; --legs-on: #18222c;
   --full: #6a4cc4; --full-on: #ffffff; --cali: #0b7d92; --cali-on: #ffffff;
   --good: #15803f; --good-bg: #dcf1e4; --warn: #96590a; --warn-bg: #fbeccd; --bad: #b92d1f; --bad-bg: #fbe1dd;
@@ -47,7 +47,7 @@ body {
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; touch-action: manipulation; }
 h1, h2, h3 { font-stretch: 116%; font-weight: 720; line-height: 1.12; letter-spacing: -0.012em; text-wrap: balance; }
-h1 { font-size: min(1.85rem, 7.6vw); } h2 { font-size: 1.2rem; } h3 { font-size: 1.02rem; }
+h1 { font-size: min(1.85rem, 7.6vw); } h2 { font-size: 1.2rem; } h3, .h3 { font-size: 1.02rem; }
 ul, ol { padding: 0; list-style: none; }
 a { color: inherit; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
@@ -303,3 +303,7 @@ fieldset.card { padding: 14px 12px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 /* knoppenbalk die onderaan een venster blijft staan */
 .sheet-foot { position: sticky; bottom: calc(-20px - var(--safe-b)); z-index: 2; margin: 0 -20px calc(-20px - var(--safe-b)); padding: 10px 20px calc(20px + var(--safe-b)); background: var(--surface); }
+.toast.bad { background: var(--bad); color: var(--bg); }
+.repeat-set { width: 100%; }
+details > summary { cursor: pointer; min-height: 32px; font-weight: 600; }
+.cmp td.r { white-space: nowrap; } .cmp td, .cmp th { padding-inline: 3px; }

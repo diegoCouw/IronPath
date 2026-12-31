@@ -1,10 +1,10 @@
 import Dexie from 'dexie'
 import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { db, IronPathDB } from '../src/db/db'
-import { ensureSeed } from '../src/db/repo'
-import { importBackup, parseBackup } from '../src/lib/backup'
-import { activePlan, nextItem } from '../src/lib/plans'
+import { db, IronPathDB } from '../../src/db/db'
+import { ensureSeed } from '../../src/db/repo'
+import { importBackup, parseBackup } from '../../src/lib/backup'
+import { activePlan, nextItem } from '../../src/lib/plans'
 
 /** Echte export uit versie 1.0.1: Push A, Calisthenics A (diamond), Pull A, een eigen en een hernoemde oefening. */
 const v1 = readFileSync('tests/fixture-v1.json', 'utf8')
