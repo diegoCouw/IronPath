@@ -1,18 +1,22 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { db } from './db/db'
 import { backupState } from './lib/backup'
-import { match, usePath } from './lib/router'
+import { match, takeForward, usePath } from './lib/router'
 import { runUpdateCheck, useSettings, useUpdate } from './lib/store'
 import { BodyPage, MeasurementForm } from './pages/Body'
 import { Dashboard } from './pages/Dashboard'
-import { ExerciseEdit, ExerciseLibrary, ProgramEdit } from './pages/Exercises'
+import { ExerciseDetail, ExerciseEdit, ExerciseLibrary } from './pages/Exercises'
+import { MyWorkouts, PlansPage } from './pages/MyHub'
+import { PlanDetail, PlanEdit } from './pages/Plans'
+import { ProgramDetail, ProgramEdit } from './pages/Programs'
 import { ExerciseProgress, HistoryDetail, HistoryPage } from './pages/History'
 import { BackupReminder, SettingsPage } from './pages/Settings'
 import { CardioForm, ComplaintsPage, ExerciseLog, FinishPage, SessionPage } from './pages/Session'
-import { CategoryPage, ProgramPreview, TrainingPage } from './pages/Training'
+import { CategoryPage, TrainingPage } from './pages/Training'
 import { UpdateDialog } from './pages/Update'
 import { Wizard } from './pages/Wizard'
+import { ImageProvider } from './ui/Art'
 import { FeedbackHost } from './ui/feedback'
 import { Icon } from './ui/Icon'
 import { Logo } from './ui/Logo'
@@ -24,10 +28,15 @@ const ROUTES: Route[] = [
   ['/metingen/:id', (p) => <MeasurementForm key={p.id} id={p.id} />, '/metingen', true],
   ['/training', () => <TrainingPage />, '/training'],
   ['/training/:cat', (p) => <CategoryPage cat={p.cat} />, '/training'],
-  ['/training/:cat/:day', (p) => <ProgramPreview cat={p.cat} day={p.day} />, '/training', true],
-  ['/schema/:id', (p) => <ProgramEdit id={p.id} />, '/training'],
-  ['/oefeningen', () => <ExerciseLibrary />, '/training'],
-  ['/oefeningen/:id', (p) => <ExerciseEdit key={p.id} id={p.id} />, '/training', true],
+  ['/schema/:id', (p) => <ProgramDetail key={p.id} id={p.id} />, '/training', true],
+  ['/schema/:id/bewerken', (p) => <ProgramEdit key={p.id} id={p.id} />, '/mijn', true],
+  ['/mijn', () => <MyWorkouts />, '/mijn'],
+  ['/reeksen', () => <PlansPage />, '/mijn'],
+  ['/reeksen/:id', (p) => <PlanDetail key={p.id} id={p.id} />, '/mijn'],
+  ['/reeksen/:id/bewerken', (p) => <PlanEdit key={p.id} id={p.id} />, '/mijn', true],
+  ['/oefeningen', () => <ExerciseLibrary />, '/mijn'],
+  ['/oefeningen/:id', (p) => <ExerciseDetail key={p.id} id={p.id} />, '/mijn'],
+  ['/oefeningen/:id/bewerken', (p) => <ExerciseEdit key={p.id} id={p.id} />, '/mijn', true],
   ['/sessie/:id', (p) => <SessionPage id={p.id} />, '/training', true],
   ['/sessie/:id/oefening/:ex', (p) => <ExerciseLog key={p.ex} id={p.id} ex={p.ex} />, '/training', true],
   ['/sessie/:id/cardio/:cid', (p) => <CardioForm key={p.cid} id={p.id} cid={p.cid} />, '/training', true],
@@ -39,7 +48,7 @@ const ROUTES: Route[] = [
   ['/instellingen', () => <SettingsPage />, '/instellingen'],
 ]
 const TABS: [string, string, string][] = [
-  ['/', 'home', 'Dashboard'], ['/metingen', 'body', 'Metingen'], ['/training', 'dumbbell', 'Training'],
+  ['/', 'home', 'Dashboard'], ['/metingen', 'body', 'Metingen'], ['/training', 'dumbbell', 'Training'], ['/mijn', 'list', 'Mijn trainingen'],
   ['/historiek', 'history', 'Historiek'], ['/instellingen', 'gear', 'Instellingen'],
 ]
 
@@ -75,7 +84,20 @@ export function App() {
     setReminder(settings.setupDone && hasData && !training && backupState(settings).due ? 'open' : 'closed')
   }, [settings, hasData, training, reminder])
 
-  useEffect(() => { scrollTo(0, 0) }, [path])
+  // Vooruit begint bovenaan; terug herstelt de plaats in de lijst zodra de inhoud er staat
+  const scroll = useRef({ path, pos: new Map<string, number>() })
+  useEffect(() => { const f = () => scroll.current.pos.set(scroll.current.path, scrollY); addEventListener('scroll', f, { passive: true }); return () => removeEventListener('scroll', f) }, [])
+  useLayoutEffect(() => {
+    const y = takeForward() ? 0 : scroll.current.pos.get(path) ?? 0
+    scroll.current.path = path
+    scrollTo(0, 0)
+    if (!y) return
+    const until = performance.now() + 800
+    let raf = 0
+    const step = () => { if (document.documentElement.scrollHeight >= y + innerHeight || performance.now() > until) scrollTo(0, y); else raf = requestAnimationFrame(step) }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [path])
 
   if (!settings) return null
   if (!settings.setupDone) return <><Wizard settings={settings} /><FeedbackHost /></>
@@ -88,7 +110,7 @@ export function App() {
   }
   const nav = !route[3]
   return (
-    <div className={`app ${nav ? 'has-nav' : ''}`}>
+    <ImageProvider><div className={`app ${nav ? 'has-nav' : ''}`}>
       <main className={`page ${nav ? '' : 'focus'}`}>{page ?? <Dashboard />}</main>
       {nav && (
         <nav className="nav" aria-label="Hoofdmenu">
@@ -102,6 +124,6 @@ export function App() {
       {reminder === 'open' && <BackupReminder settings={settings} onClose={() => setReminder('closed')} />}
       {reminder === 'closed' && update.dialog && update.manifest && (!training || route[2] === '/instellingen' || path === '/') && <UpdateDialog manifest={update.manifest} />}
       <FeedbackHost />
-    </div>
+    </div></ImageProvider>
   )
 }

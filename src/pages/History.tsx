@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
-import { db } from '../db/db'
+import { deleteSession } from '../db/repo'
 import type { Category, Day, Session, SessionExercise } from '../db/types'
 import { back } from '../lib/router'
-import { CATEGORY_LABEL, compare, doneExercises, durationMs, findPrevious, comparable, fmtSet, isWeighted, sessionTitle, setCount, topSet, unitLabel } from '../lib/session'
+import { compare, doneExercises, durationMs, findPrevious, comparable, fmtSet, isWeighted, sessionTitle, setCount, topSet, unitLabel } from '../lib/session'
 import { useSessions } from '../lib/store'
 import { fmtDate, fmtDuration, fmtLong, fmtTime, localDate, plural } from '../lib/util'
 import { ArtThumb } from '../ui/Art'
@@ -14,13 +14,13 @@ import { ExerciseInfoById } from './ExerciseInfo'
 import { CardioList, ComparisonView, NotesEditor } from './Session'
 
 // Filters blijven staan zolang de app open is, zodat je na een detail terugkeert naar dezelfde lijst.
-let saved: { cat: 'all' | Category; day: 'all' | Day; from: string; to: string; view: 'sessions' | 'exercises' } = { cat: 'all', day: 'all', from: '', to: '', view: 'sessions' }
+let saved: { cat: 'all' | Category; day: 'all' | 'own' | Day; from: string; to: string; view: 'sessions' | 'exercises' } = { cat: 'all', day: 'all', from: '', to: '', view: 'sessions' }
 
 export function SessionRow({ s }: { s: Session }) {
   const pains = s.complaints?.filter((c) => c.checked).length ?? 0
   return (
     <a className="item" data-cat={s.category} href={`#/historiek/${s.id}`}><span className="mark" />
-      <span className="grow"><strong>{sessionTitle(s)}</strong><span className="sub">{fmtDate(s.startedAt)}, {fmtDuration(durationMs(s))}</span>
+      <span className="grow"><strong>{sessionTitle(s)}</strong>{s.outcome === 'aborted' && <span className="sub" style={{ color: 'var(--warn)', fontWeight: 640 }}>Afgebroken</span>}<span className="sub">{fmtDate(s.startedAt)}, {fmtDuration(durationMs(s))}</span>
         <span className="sub">{plural(doneExercises(s).length, 'oefening', 'oefeningen')}, {plural(setCount(s), 'set', 'sets')}{s.cardio.length > 0 && ', cardio'}{pains > 0 && `, ${plural(pains, 'klacht', 'klachten')}`}</span></span>
       <Icon n="chev" size={18} className="chev" /></a>
   )
@@ -34,7 +34,7 @@ export function HistoryPage() {
   const finished = sessions.filter((s) => s.endedAt)
   const list = finished.filter((s) => {
     const d = localDate(new Date(s.startedAt))
-    return (f.cat === 'all' || s.category === f.cat) && (f.day === 'all' || s.day === f.day) && (!f.from || d >= f.from) && (!f.to || d <= f.to)
+    return (f.cat === 'all' || s.category === f.cat) && (f.day === 'all' || (f.day === 'own' ? s.day === null : s.day === f.day)) && (!f.from || d >= f.from) && (!f.to || d <= f.to)
   })
   const active = f.cat !== 'all' || f.day !== 'all' || !!f.from || !!f.to
   const months = new Map<string, Session[]>()
@@ -54,8 +54,8 @@ export function HistoryPage() {
       <Top title="Historiek" />
       <Seg label="Weergave" value={f.view} onChange={(view) => upd({ view })} options={[['sessions', 'Trainingen'], ['exercises', 'Per oefening']]} />
       <section className="card" aria-label="Filters">
-        <Seg wrap label="Categorie" value={f.cat} onChange={(cat) => upd({ cat })} options={[['all', 'Alles'], ['push', 'Push'], ['pull', 'Pull'], ['legs', 'Legs'], ['fullbody', 'Full Body'], ['cali', 'Calisthenics']]} />
-        <Seg label="Trainingsdag" value={f.day} onChange={(day) => upd({ day })} options={[['all', 'A, B en C'], ['A', 'A'], ['B', 'B'], ['C', 'C']]} />
+        <Seg wrap label="Categorie" value={f.cat} onChange={(cat) => upd({ cat })} options={[['all', 'Alles'], ['push', 'Push'], ['pull', 'Pull'], ['legs', 'Legs'], ['fullbody', 'Full Body'], ['cali', 'Calisthenics'], ['mix', 'Gemengd']]} />
+        <Seg label="Trainingsdag" value={f.day} onChange={(day) => upd({ day })} options={[['all', 'Alle'], ['A', 'A'], ['B', 'B'], ['C', 'C'], ['own', 'Eigen']]} />
         <div className="btns" style={{ gridTemplateColumns: '1fr 1fr' }}>
           <div className="field"><label htmlFor="h-from">Van</label><input id="h-from" type="date" className="input" value={f.from} max={f.to || undefined} onChange={(e) => upd({ from: e.target.value })} /></div>
           <div className="field"><label htmlFor="h-to">Tot en met</label><input id="h-to" type="date" className="input" value={f.to} min={f.from || undefined} onChange={(e) => upd({ to: e.target.value })} /></div></div>
@@ -66,7 +66,7 @@ export function HistoryPage() {
         <section key={m} className="stack"><div className="between"><h2>{m[0].toUpperCase() + m.slice(1)}</h2><span className="sub">{plural(ss.length, 'training', 'trainingen')}</span></div>
           <div className="card flush list">{ss.map((s) => <SessionRow key={s.id} s={s} />)}</div></section>
       )) : list.length > 0 && <div className="card flush list">{[...used.values()].sort((a, b) => a.name.localeCompare(b.name, 'nl')).map((u) => (
-        <a key={u.id} className="item" href={`#/evolutie/${encodeURIComponent(u.id)}`}><span className="thumb"><ArtThumb art={u.art} /></span><span className="grow"><strong>{u.name}</strong><span className="sub">{u.n} keer, laatst op {fmtDate(u.last)}</span></span><Icon n="chev" size={18} className="chev" /></a>
+        <a key={u.id} className="item" href={`#/evolutie/${encodeURIComponent(u.id)}`}><span className="thumb"><ArtThumb art={u.art} id={u.id} /></span><span className="grow"><strong>{u.name}</strong><span className="sub">{u.n} keer, laatst op {fmtDate(u.last)}</span></span><Icon n="chev" size={18} className="chev" /></a>
       ))}</div>}
     </>
   )
@@ -81,7 +81,7 @@ export function HistoryDetail({ id }: { id: string }) {
   if (!s || !s.endedAt) return <><Top title="Training" backTo="/historiek" /><Note tone="warn">Deze training staat niet in je historiek.</Note></>
   const remove = async () => {
     if (!(await confirmDialog({ title: 'Training verwijderen?', body: `${sessionTitle(s)} van ${fmtDate(s.startedAt)} wordt definitief verwijderd.`, ok: 'Verwijderen', danger: true }))) return
-    await db.sessions.delete(s.id)
+    await deleteSession(s.id)
     toast('Training verwijderd')
     back('/historiek')
   }
@@ -91,17 +91,18 @@ export function HistoryDetail({ id }: { id: string }) {
     <div className="stack" data-cat={s.category} style={{ gap: 16 }}>
       <Top title={sessionTitle(s)} backTo="/historiek"><button className="icon-btn on-bg" aria-label="Training verwijderen" onClick={remove}><Icon n="trash" /></button></Top>
       <p className="sub">{fmtLong(s.startedAt)}, van {fmtTime(s.startedAt)} tot {fmtTime(s.endedAt)}</p>
+      {s.outcome === 'aborted' && <Note tone="warn"><p>Deze training is bewaard als afgebroken en telt niet mee in een trainingsreeks.</p></Note>}
       <div className="stats three"><div className="stat"><span className="lbl">Duur</span><span className="val" style={{ fontSize: '1.35rem' }}>{fmtDuration(durationMs(s))}</span></div>
         <div className="stat"><span className="lbl">Oefeningen</span><span className="val">{doneExercises(s).length}<small>van {s.exercises.length}</small></span></div>
         <div className="stat" style={{ gridColumn: 'auto / span 1' }}><span className="lbl">Sets</span><span className="val">{setCount(s)}</span></div>
         <div className="stat"><span className="lbl">Cardio</span><span className="val">{s.cardio.reduce((n, c) => n + c.minutes, 0)}<small>min</small></span></div></div>
       <div className="stack">{s.exercises.map((e) => {
         if (e.status !== 'done') return null
-        const prev = findPrevious(sessions, e, s.startedAt, s.id)
+        const prev = findPrevious(sessions, e, s.startedAt, s)
         const c = prev ? compare(e, prev.exercise) : null
         return (
           <section key={e.id} className="card">
-            <div className="row" style={{ alignItems: 'flex-start' }}><button className="thumb" style={{ border: 0, padding: 0 }} aria-label={`Info over ${e.name}`} onClick={() => setInfo(e)}><ArtThumb art={e.art} /></button>
+            <div className="row" style={{ alignItems: 'flex-start' }}><button className="thumb" style={{ border: 0, padding: 0 }} aria-label={`Info over ${e.name}`} onClick={() => setInfo(e)}><ArtThumb art={e.art} id={e.exerciseId} /></button>
               <div className="grow"><h3>{e.name}</h3><p className="sub">{e.variant && `Variant: ${e.variant.toLowerCase()}, `}{e.load === 'body' ? (isWeighted(e) ? 'met extra gewicht' : 'lichaamsgewicht') : e.muscle}, {plural(e.sets.length, 'set', 'sets')}</p></div>
               <a className="icon-btn" aria-label={`${e.name} aanpassen`} href={`#/sessie/${s.id}/oefening/${e.id}`}><Icon n="edit" size={21} /></a></div>
             <table><tbody>{e.sets.map((x, i) => <tr key={x.id}><td>Set {i + 1}</td><td className="r" style={{ fontWeight: 620 }}>{fmtSet(x, e)}</td></tr>)}</tbody></table>
@@ -129,7 +130,17 @@ export function HistoryDetail({ id }: { id: string }) {
 
 export function ExerciseProgress({ id }: { id: string }) {
   const sessions = useSessions()
-  const rows = useMemo(() => (sessions ?? []).filter((s) => s.endedAt).flatMap((s) => { const e = s.exercises.find((x) => x.exerciseId === id && x.status === 'done' && x.sets.length); return e ? [{ s, e }] : [] }), [sessions, id])
+  // Staat dezelfde oefening en variant meermaals in één training, dan tellen de sets samen
+  const rows = useMemo(() => (sessions ?? []).filter((s) => s.endedAt).flatMap((s) => {
+    const out: { s: Session; e: SessionExercise }[] = []
+    for (const e of s.exercises) {
+      if (e.exerciseId !== id || e.status !== 'done' || !e.sets.length) continue
+      const same = out.find((o) => comparable(o.e, e))
+      if (same) same.e = { ...same.e, sets: [...same.e.sets, ...e.sets] }
+      else out.push({ s, e })
+    }
+    return out
+  }), [sessions, id])
   const [metric, setMetric] = useState<'top' | 'reps' | null>(null)
   const [variant, setVariant] = useState<string | null>(null)
   if (!sessions) return null
@@ -152,7 +163,7 @@ export function ExerciseProgress({ id }: { id: string }) {
         <LineChart key={m + v} points={pts} unit={m === 'top' ? 'kg' : word} diffUnit={m === 'top' ? 'kg' : ''} digits={m === 'top' ? 1 : 0} label={cur.name} />
         {same.length < mine.length && <p className="sub">{plural(mine.length - same.length, 'oudere registratie heeft', 'oudere registraties hebben')} een andere eenheid en {mine.length - same.length === 1 ? 'staat' : 'staan'} niet in de grafiek.</p>}</section>
       <div className="card flush list">{mine.map(({ s, e }) => (
-        <a key={s.id} className="item" href={`#/historiek/${s.id}`}><span className="grow"><strong>{fmtDate(s.startedAt)}</strong><span className="sub tnum">{e.sets.map((x) => fmtSet(x, e)).join('  |  ')}</span></span><span className="sub">{CATEGORY_LABEL[s.category]} {s.day}</span><Icon n="chev" size={18} className="chev" /></a>
+        <a key={s.id + e.id} className="item" href={`#/historiek/${s.id}`}><span className="grow"><strong>{fmtDate(s.startedAt)}</strong><span className="sub tnum">{e.sets.map((x) => fmtSet(x, e)).join('  |  ')}</span></span><span className="sub">{s.title}</span><Icon n="chev" size={18} className="chev" /></a>
       ))}</div>
     </>
   )

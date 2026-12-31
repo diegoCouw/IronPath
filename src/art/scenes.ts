@@ -2,17 +2,17 @@
 import { add, fk, fkr, ik, type Joints, type P, type Pose, type Scene } from './rig'
 import { bar, barbell, bench, block, cable, db, dbEnd, disc, grip, hub, mat, pad, roller, rope, seat, seatFront, tower, wheel } from './gear'
 
-const hand = (j: Joints) => j.hand
+export const hand = (j: Joints) => j.hand
 
 /** staand, opzij */
-const standS = (x: number, torso: number, arm: Pose['arm'], extra: Partial<Pose> = {}): Pose =>
+export const standS = (x: number, torso: number, arm: Pose['arm'], extra: Partial<Pose> = {}): Pose =>
   ({ hip: [x, 134.8], torso, arm, leg: ik(x + 3, 207), leg2: ik(x + 10, 206), ...extra })
 /** staand, vooraan */
-const standF = (arm: Pose['arm'], extra: Partial<Pose> = {}): Pose => ({ hip: [160, 136], arm, leg: fk(5, 1), ...extra })
+export const standF = (arm: Pose['arm'], extra: Partial<Pose> = {}): Pose => ({ hip: [160, 136], arm, leg: fk(5, 1), ...extra })
 /** zittend, vooraan */
-const sitF = (arm: Pose['arm'], extra: Partial<Pose> = {}): Pose => ({ hip: [160, 154], arm, leg: fk(40, -4, [0.55, 0.94]), ...extra })
+export const sitF = (arm: Pose['arm'], extra: Partial<Pose> = {}): Pose => ({ hip: [160, 154], arm, leg: fk(40, -4, [0.55, 0.94]), ...extra })
 
-const lieBench = (arm: Pose['arm']): Pose => ({ hip: [186, 146], torso: -90, arm, leg: ik(214, 207) })
+export const lieBench = (arm: Pose['arm']): Pose => ({ hip: [186, 146], torso: -90, arm, leg: ik(214, 207) })
 const legPress = (ax: number, ay: number, foot: number): Pose => ({ hip: [104, 178], torso: -48, arm: fk(10, 62), leg: ik(ax, ay), foot })
 
 const pressSled = (c: P) => {
@@ -25,7 +25,7 @@ const pressSled = (c: P) => {
 }
 const pressSeat = (j: Joints) => pad(j.atHip(-19, -4), j.atHip(-19, 66), 9) + pad(j.atHip(-16, -17), j.atHip(16, -21), 9) + bar([[100, 206], [92, 186]], 5) + bar([[60, 210], [140, 210]], 4) + bar([[70, 208], [66, 158]], 4)
 
-export const SCENES: Record<string, Scene> = {
+export const BASE_SCENES: Record<string, Scene> = {
   /* ---------------- PUSH A ---------------- */
   'bench-press': {
     view: 'side', muscles: ['borst', 'triceps', 'schouders'],
@@ -441,12 +441,3 @@ export const SCENES: Record<string, Scene> = {
     track: (j) => j.knee, off: [-30, -42],
   },
 }
-
-/** Herkenbaarste houding voor de kleine tegelafbeelding (standaard positie 2). */
-const THUMB_0 = new Set([
-  'squat', 'deadlift', 'romanian-deadlift', 'dips', 'bulgarian-split-squat', 'leg-press', 'hack-squat',
-  'cable-fly', 'pec-deck', 'lat-pulldown', 'cable-row', 'straight-arm-pulldown', 'triceps-pushdown', 'skullcrusher',
-  'bench-press', 'incline-barbell-press', 'close-grip-bench', 'seated-leg-curl', 'pull-up', 'overhead-triceps',
-  'db-bench-press', 'db-walking-lunge', 'reverse-lunge', 'push-up', 'decline-push-up', 'bodyweight-squat', 'inverted-row', 'step-up',
-])
-export const thumbPose = (key: string) => (THUMB_0.has(key) ? 0 : 1)

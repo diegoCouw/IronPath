@@ -2,15 +2,19 @@ import { useSyncExternalStore } from 'react'
 
 /** Kleine hash-router: werkt op GitHub Pages zonder serverconfiguratie en respecteert de terugveeg op iPhone. */
 let depth = 0
+let forward = false
+/** true als de gebruiker vooruit navigeerde; terugkeren herstelt de scrollpositie */
+export const takeForward = () => { const f = forward; forward = false; return f }
 const get = () => location.hash.replace(/^#/, '') || '/'
 const sub = (f: () => void) => { addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }
 export const usePath = () => useSyncExternalStore(sub, get)
 
 export function go(path: string, replace = false) {
+  forward = true
   if (replace) location.replace(`#${path}`)
   else { depth++; location.hash = path }
 }
-addEventListener('click', (e) => { if ((e.target as Element)?.closest?.('a[href^="#"]')) depth++ })
+addEventListener('click', (e) => { if ((e.target as Element)?.closest?.('a[href^="#"]')) { depth++; forward = true } })
 export function back(fallback: string) {
   if (depth > 0) { depth--; history.back() } else go(fallback, true)
 }

@@ -1,4 +1,21 @@
-export type Category = 'push' | 'pull' | 'legs' | 'fullbody' | 'cali'
+/**
+ * Entiteiten en relaties (alles met stabiele ID's):
+ *
+ *   Exercise ──< ExerciseVariant
+ *      ^               ^
+ *      └─ ProgramItem ─┘        Program  ──< ProgramItem       (standaardschema of eigen training)
+ *                               Plan     ──< PlanItem ──> Program   (trainingsreeks)
+ *   Session ──< SessionExercise (momentopname van de oefening) ──< WorkoutSet
+ *   Favorite ──> Exercise
+ *
+ * Onderdelen die altijd samen gelezen en bewaard worden (varianten, schema-items, sets) staan in het
+ * document van hun eigenaar. Zo is elke wijziging atomair en kan een halve bewaring niet voorkomen.
+ */
+export type Category = 'push' | 'pull' | 'legs' | 'fullbody' | 'cali' | 'mix'
+export type Equipment = 'machine' | 'cable' | 'dumbbell' | 'barbell' | 'smith' | 'kettlebell' | 'bodyweight' | 'band' | 'pullupbar' | 'dipstation' | 'bench' | 'other' | 'none'
+export type Level = 1 | 2 | 3
+export type Mechanic = 'compound' | 'isolation'
+export type Execution = 'bilateral' | 'unilateral' | 'alternating' | 'static'
 export type Day = 'A' | 'B' | 'C'
 export type ExerciseStatus = 'open' | 'done' | 'skipped'
 export type CardioType = 'bike' | 'run' | 'row'
@@ -30,6 +47,8 @@ export interface Measurement {
   updatedAt: string
 }
 
+export interface ExerciseVariant { id: string; name: string }
+
 export interface Exercise {
   id: string
   name: string
@@ -43,8 +62,15 @@ export interface Exercise {
   /** eenvoudigere en moeilijkere vorm */
   easier: string
   harder: string
-  /** registreerbare varianten; de gewone uitvoering is altijd '' */
-  variants: string[]
+  /** registreerbare varianten; de gewone uitvoering heeft geen variant */
+  variants: ExerciseVariant[]
+  categories: Category[]
+  equipment: Equipment[]
+  level: Level
+  mechanic: Mechanic
+  execution: Execution
+  /** eigen foto als data-URL (verkleind), heeft voorrang op de illustratie */
+  image: string | null
   /** sleutel van de illustratie in src/art/scenes.ts */
   art: string | null
   load: LoadType
@@ -56,14 +82,45 @@ export interface Exercise {
   updatedAt: string
 }
 
+export interface ProgramItem { id: string; exerciseId: string; variantId: string | null }
+
+/** Trainingsschema: standaard (Push A …) of zelf gemaakt. Verwijst naar oefeningen, kopieert ze nooit. */
 export interface Program {
   id: string
+  kind: 'standard' | 'custom'
+  name: string
+  description: string
   category: Category
-  day: Day
-  focus: string
-  exerciseIds: string[]
+  day: Day | null
+  items: ProgramItem[]
+  createdAt: string
+  deletedAt: string | null
   updatedAt: string
 }
+
+export interface PlanItem { id: string; programId: string }
+export interface PlanLog { sessionId: string; itemId: string; programId: string; title: string; at: string }
+
+/** Trainingsreeks: vaste volgorde van schema's met eigen voortgang. */
+export interface Plan {
+  id: string
+  name: string
+  description: string
+  items: PlanItem[]
+  /** ID van het item dat als volgende aan de beurt is */
+  cursor: string | null
+  status: 'new' | 'active' | 'paused' | 'ended'
+  /** hoeveelste keer de reeks doorlopen wordt, vanaf 1 */
+  round: number
+  log: PlanLog[]
+  activations: { from: string; to: string | null }[]
+  createdAt: string
+  deletedAt: string | null
+  updatedAt: string
+}
+
+/** Uitgezette favorieten blijven bestaan (on: false), zodat samenvoegen van back-ups klopt. */
+export interface Favorite { id: string; on: boolean; updatedAt: string }
 
 export interface WorkoutSet {
   id: string
@@ -80,7 +137,9 @@ export interface SessionExercise {
   art: string | null
   load: LoadType
   unit: RepUnit
-  /** '' = gewone uitvoering */
+  /** null = gewone uitvoering */
+  variantId: string | null
+  /** naam van de variant op dat moment, '' = gewone uitvoering */
   variant: string
   status: ExerciseStatus
   sets: WorkoutSet[]
@@ -114,10 +173,16 @@ export interface SessionNote {
 export interface Session {
   id: string
   programId: string
+  /** naam van de training op dat moment */
+  title: string
   category: Category
-  day: Day
+  day: Day | null
   startedAt: string
   endedAt: string | null
+  /** null zolang de training loopt */
+  outcome: 'completed' | 'aborted' | null
+  /** ingevuld als deze training bij de start aan de beurt was in de actieve reeks */
+  plan: { planId: string; itemId: string } | null
   exercises: SessionExercise[]
   cardio: CardioEntry[]
   /** null = checklist nog niet ingevuld */

@@ -1,10 +1,11 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useRef, useState } from 'react'
 import { db } from '../db/db'
-import { activeChecklist, addChecklistItem, updateSession } from '../db/repo'
+import { activeChecklist, addChecklistItem, closeSession, updateSession } from '../db/repo'
 import type { CardioEntry, CardioType, ChecklistItem, ComplaintEntry, Session, SessionExercise, WorkoutSet } from '../db/types'
+import { nextItem, position } from '../lib/plans'
 import { back, go } from '../lib/router'
-import { CARDIO_LABEL, compare, durationMs, findPrevious, findProblems, finishSession, fmtSet, fullName, isWeighted, loadLabel, newSet, sessionTitle, setCount, setProblem, topSet, unitLabel, validReps, validWeight, type Comparison, type Previous } from '../lib/session'
+import { CARDIO_LABEL, compare, durationMs, findPrevious, findProblems, fmtSet, fullName, isWeighted, loadLabel, newSet, sessionTitle, setCount, setProblem, topSet, unitLabel, validReps, validWeight, type Comparison, type Previous } from '../lib/session'
 import { useSessions } from '../lib/store'
 import { fmtDate, fmtDuration, fmtTime, nowIso, num, parseNum, plural, signed, uid } from '../lib/util'
 import { ArtThumb } from '../ui/Art'
@@ -149,7 +150,7 @@ export function SessionPage({ id }: { id: string }) {
       <div className="tiles">{s.exercises.map((e) => (
         <div key={e.id} className={`tile ${plateOf(e)}`}>
           <a className="open" href={`#/sessie/${s.id}/oefening/${e.id}`}>
-            <span className="pic"><ArtThumb art={e.art} crop /></span><span className="name">{e.name}{e.variant && <span className="sub" style={{ display: 'block', fontWeight: 460 }}>{e.variant}</span>}</span><span className="state tnum">{state(e)}</span></a>
+            <span className="pic"><ArtThumb art={e.art} id={e.exerciseId} crop /></span><span className="name">{e.name}{e.variant && <span className="sub" style={{ display: 'block', fontWeight: 460 }}>{e.variant}</span>}</span><span className="state tnum">{state(e)}</span></a>
           {e.status === 'done' && <span className="badge"><Icon n="check" size={22} /><span className="vh">Voltooid</span></span>}
           <button className="icon-btn info" aria-label={`Info over ${e.name}`} onClick={() => setInfo(e)}><Icon n="info" /></button>
         </div>
@@ -216,8 +217,9 @@ export function ExerciseLog({ id, ex }: { id: string; ex: string }) {
 function LogForm({ s, e, sessions }: { s: Session; e: SessionExercise; sessions: Session[] }) {
   const live = !s.endedAt
   const library = useLiveQuery(() => db.exercises.get(e.exerciseId), [e.exerciseId])
-  const [variant, setVariant] = useState(e.variant)
-  const prev = findPrevious(sessions, { ...e, variant }, s.startedAt, s.id)
+  const [picked, setPicked] = useState({ id: e.variantId, name: e.variant })
+  const v = { variantId: picked.id, variant: picked.name }
+  const prev = findPrevious(sessions, { ...e, ...v }, s.startedAt, s)
   const [weighted, setWeighted] = useState(() => isWeighted(e) || (!e.sets.length && !!prev && isWeighted(prev.exercise)))
   const [sets, setSets] = useState<Draft[]>(() => e.sets.map((x) => ({ id: x.id, w: toText(x.weightKg), r: toText(x.reps) })))
   const [note, setNote] = useState(e.note)
@@ -229,7 +231,7 @@ function LogForm({ s, e, sessions }: { s: Session; e: SessionExercise; sessions:
   const home = homeOf(s)
 
   // Tijdens een lopende training wordt elke wijziging meteen bewaard: niets gaat verloren als iOS de app sluit.
-  const write = (drafts: Draft[], v = variant) => { if (live) void updateSession(s.id, (x) => ({ ...x, exercises: x.exercises.map((y) => (y.id === e.id ? { ...y, sets: drafts.map(fromDraft), variant: v, status: 'open' } : y)) })) }
+  const write = (drafts: Draft[], nv = v) => { if (live) void updateSession(s.id, (x) => ({ ...x, exercises: x.exercises.map((y) => (y.id === e.id ? { ...y, sets: drafts.map(fromDraft), ...nv, status: 'open' } : y)) })) }
   const change = (next: Draft[]) => { setSets(next); write(next) }
   const add = () => {
     const last = parsed[parsed.length - 1]
@@ -239,12 +241,15 @@ function LogForm({ s, e, sessions }: { s: Session; e: SessionExercise; sessions:
     setShow(false)
     requestAnimationFrame(() => listEnd.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
   }
-  const pickVariant = (v: string) => { setVariant(v); if (live && sets.length) write(sets, v); else if (live) void updateSession(s.id, (x) => ({ ...x, exercises: x.exercises.map((y) => (y.id === e.id ? { ...y, variant: v } : y)) })) }
+  const pickVariant = (id: string | null, name: string) => {
+    setPicked({ id, name })
+    if (live) void updateSession(s.id, (x) => ({ ...x, exercises: x.exercises.map((y) => (y.id === e.id ? { ...y, variantId: id, variant: name, status: y.sets.length ? 'open' : y.status } : y)) }))
+  }
   const pickWeighted = (w: boolean) => { setWeighted(w); if (!w) change(sets.map((x) => ({ ...x, w: '0' }))) }
   const finish = async () => {
     if (problems.some(Boolean)) { setShow(true); return }
     if (!sets.length) { setShow(true); return }
-    await updateSession(s.id, (x) => ({ ...x, exercises: x.exercises.map((y) => (y.id === e.id ? { ...y, sets: parsed, variant, note: note.trim(), status: 'done' } : y)) }))
+    await updateSession(s.id, (x) => ({ ...x, exercises: x.exercises.map((y) => (y.id === e.id ? { ...y, sets: parsed, ...v, note: note.trim(), status: 'done' } : y)) }))
     toast(`${e.name} bewaard`)
     back(home)
   }
@@ -252,20 +257,22 @@ function LogForm({ s, e, sessions }: { s: Session; e: SessionExercise; sessions:
     await updateSession(s.id, (x) => ({ ...x, exercises: x.exercises.map((y) => (y.id === e.id ? { ...y, sets: [], note: note.trim(), status: 'skipped' } : y)) }))
     back(home)
   }
-  const cur: SessionExercise = { ...e, variant, sets: parsed }
+  const cur: SessionExercise = { ...e, ...v, sets: parsed }
   const bw = e.load === 'body' && !weighted
-  const variants = [...new Set([...(library?.variants ?? []), ...(e.variant ? [e.variant] : [])])]
+  const known = library?.variants ?? []
+  // Een intussen verwijderde variant blijft kiesbaar bij de training waar ze gebruikt werd
+  const variants = e.variantId && !known.some((x) => x.id === e.variantId) ? [...known, { id: e.variantId, name: e.variant }] : known
   const cmp = prev && sets.length ? compare(cur, prev.exercise) : null
   const unit = unitLabel(e.unit)
   return (
     <div className="stack" data-cat={s.category} style={{ gap: 16 }}>
       <Top title={e.name} backTo={home}><button className="icon-btn on-bg" aria-label="Info" onClick={() => setInfo(true)}><Icon n="info" /></button></Top>
-      {variants.length > 0 && <section className="card" style={{ gap: 10 }}><h3>Variant</h3><div className="chips" role="group" aria-label="Variant">{['', ...variants].map((v) => <button key={v} type="button" aria-pressed={v === variant} onClick={() => pickVariant(v)}>{v || 'Gewoon'}</button>)}</div></section>}
+      {variants.length > 0 && <section className="card" style={{ gap: 10 }}><h3>Variant</h3><div className="chips" role="group" aria-label="Variant"><button type="button" aria-pressed={!picked.id} onClick={() => pickVariant(null, '')}>Gewoon</button>{variants.map((x) => <button key={x.id} type="button" aria-pressed={x.id === picked.id} onClick={() => pickVariant(x.id, x.name)}>{x.name}</button>)}</div></section>}
       {prev ? <section className="card" style={{ gap: 6 }}>
         <div className="between"><h3>Vorige keer</h3><span className="sub">{fmtDate(prev.session.startedAt)}, {sessionTitle(prev.session)}</span></div>
         <p className="tnum" style={{ fontWeight: 620 }}>{prev.exercise.sets.map((x) => fmtSet(x, prev.exercise)).join('  |  ')}</p>
         {prev.exercise.note && <p className="sub">“{prev.exercise.note}”</p>}
-      </section> : <p className="sub">Eerste keer dat je deze {variant ? 'variant' : 'oefening'} registreert. Volgende keer zie je hier je vorige sets.</p>}
+      </section> : <p className="sub">Eerste keer dat je deze {picked.id ? 'variant' : 'oefening'} registreert. Volgende keer zie je hier je vorige sets.</p>}
       <section className="card">
         {e.load === 'body' && <Seg label="Belasting" value={weighted ? 1 : 0} onChange={(v) => pickWeighted(v === 1)} options={[[0, 'Lichaamsgewicht'], [1, 'Extra gewicht']]} />}
         <div className={`sets ${bw ? 'bw' : ''}`}>
@@ -320,15 +327,17 @@ export function SessionSummary({ s }: { s: Session }) {
 
 export function FinishPage({ id }: { id: string }) {
   const s = useSession(id)
+  const plan = useLiveQuery(async () => (s?.plan ? (await db.plans.get(s.plan.planId)) ?? null : null), [s?.plan?.planId])
   const [busy, setBusy] = useState(false)
   useEffect(() => { if (s && !busy) { if (s.endedAt) go(`/historiek/${s.id}`, true); else if (findProblems(s).length) go(`/sessie/${s.id}`, true) } }, [s, busy])
   if (s === undefined) return null
   if (!s) return <Gone />
   const empty = !setCount(s) && !s.cardio.length
-  const finish = async () => {
-    if (empty && !(await confirmDialog({ title: 'Lege training bewaren?', body: 'Je registreerde nog geen sets of cardio.', ok: 'Toch bewaren' }))) return
+  const counts = !!plan && nextItem(plan)?.id === s.plan?.itemId
+  const finish = async (outcome: 'completed' | 'aborted') => {
+    if (outcome === 'aborted' && !(await confirmDialog({ title: 'Bewaren als afgebroken?', body: `Wat je registreerde, blijft in je historiek.${counts ? ` ${s.title} blijft de volgende training in ${plan!.name}.` : ''}`, ok: 'Bewaren als afgebroken' }))) return
     setBusy(true)
-    await updateSession(s.id, (x) => finishSession(x))
+    await closeSession(s.id, outcome)
     go(`/sessie/${s.id}/klachten`, true)
   }
   return (
@@ -336,7 +345,10 @@ export function FinishPage({ id }: { id: string }) {
       <Top title={`${sessionTitle(s)} afronden`} backTo={`/sessie/${s.id}`} />
       <SessionSummary s={s} />
       {!s.endedAt && <NotesEditor s={s} />}
-      <div className="dock"><div><button className="btn line big" onClick={() => back(`/sessie/${s.id}`)}>Terug</button><button className="btn cat big" disabled={busy} onClick={finish}><Icon n="check" size={24} />Afronden</button></div></div>
+      <section className="card"><h2>Afgerond of afgebroken?</h2>
+        <p className="sub">{empty ? 'Je registreerde nog geen sets of cardio. Daarom kan je deze training enkel als afgebroken bewaren.' : `Afronden kan ook als je oefeningen oversloeg.${counts ? ` Daarmee schuift ${plan!.name} door, nu ${position(plan!)} van ${plan!.items.length}.` : ''} Moest je stoppen en wil je deze training later overdoen, bewaar ze dan als afgebroken.`}</p>
+        <button className="btn soft" disabled={busy} onClick={() => finish('aborted')}>Bewaren als afgebroken</button></section>
+      <div className="dock"><div><button className="btn line big" onClick={() => back(`/sessie/${s.id}`)}>Terug</button><button className="btn cat big" disabled={busy || empty} onClick={() => finish('completed')}><Icon n="check" size={24} />Afronden</button></div></div>
     </div>
   )
 }

@@ -1,20 +1,25 @@
 import { z } from 'zod'
 import { db } from '../db/db'
 import { ensureSeed } from '../db/repo'
-import type { ChecklistItem, Exercise, Measurement, Program, Session, Settings } from '../db/types'
+import { migrate1to2, type Rows1 } from '../db/migrate'
+import type { ChecklistItem, Exercise, Favorite, Measurement, Plan, Program, Session, Settings } from '../db/types'
+import { activePlan, stop } from './plans'
 import { APP_VERSION } from './version'
 import { isValidDate, nowIso, uid } from './util'
 
 /** Verhoog bij een wijziging van het back-upformaat en voeg een stap toe aan MIGRATIONS. */
-export const BACKUP_FORMAT = 1
+export const BACKUP_FORMAT = 2
 
 /** MIGRATIONS[n] zet een back-up van formaat n om naar n + 1. */
-const MIGRATIONS: Record<number, (b: Record<string, unknown>) => Record<string, unknown>> = {}
+const MIGRATIONS: Record<number, (b: Record<string, unknown>) => Record<string, unknown>> = {
+  // 1 → 2: zelfde omzetting als de database op het toestel
+  1: (b) => { const d = b.data as Rows1; return { ...b, data: { ...d, ...migrate1to2(d), favorites: [] } } },
+}
 
 const iso = z.string().refine((s) => !Number.isNaN(Date.parse(s)))
 const day = z.string().refine(isValidDate)
 const id = z.string().min(1).max(200)
-const cat = z.enum(['push', 'pull', 'legs', 'fullbody', 'cali'])
+const cat = z.enum(['push', 'pull', 'legs', 'fullbody', 'cali', 'mix'])
 const abc = z.enum(['A', 'B', 'C'])
 const load = z.enum(['total', 'perHand', 'body'])
 const unit = z.enum(['reps', 'seconds'])
@@ -27,14 +32,28 @@ const zSettings = z.object({
 const zMeasurement = z.object({ id, date: day, weightKg: z.number().positive().max(700), bodyFatPct: z.number().min(0).max(100), waistCm: z.number().positive().max(400).nullable(), createdAt: iso, updatedAt: iso })
 const zExercise = z.object({
   id, name: z.string().min(1), muscle: z.string(), secondary: z.array(z.string()), description: z.string(), tips: z.array(z.string()), cautions: z.array(z.string()),
-  steps: z.array(z.string()).default([]), mistakes: z.array(z.string()).default([]), easier: z.string().default(''), harder: z.string().default(''), variants: z.array(z.string()).default([]),
+  steps: z.array(z.string()), mistakes: z.array(z.string()), easier: z.string(), harder: z.string(), variants: z.array(z.object({ id, name: z.string().min(1) })),
+  categories: z.array(cat), equipment: z.array(z.enum(['machine', 'cable', 'dumbbell', 'barbell', 'smith', 'kettlebell', 'bodyweight', 'band', 'pullupbar', 'dipstation', 'bench', 'other', 'none'])),
+  level: z.union([z.literal(1), z.literal(2), z.literal(3)]), mechanic: z.enum(['compound', 'isolation']), execution: z.enum(['bilateral', 'unilateral', 'alternating', 'static']),
+  image: z.string().regex(/^data:image\/(jpeg|png|webp);base64,/).nullable(),
   art: z.string().nullable(), load, unit, builtin: z.boolean(), customized: z.boolean(), deletedAt: iso.nullable(), updatedAt: iso,
 })
-const zProgram = z.object({ id, category: cat, day: abc, focus: z.string(), exerciseIds: z.array(id), updatedAt: iso })
+const zProgram = z.object({
+  id, kind: z.enum(['standard', 'custom']), name: z.string().min(1), description: z.string(), category: cat, day: abc.nullable(),
+  items: z.array(z.object({ id, exerciseId: id, variantId: id.nullable() })), createdAt: iso, deletedAt: iso.nullable(), updatedAt: iso,
+})
+const zPlan = z.object({
+  id, name: z.string().min(1), description: z.string(), items: z.array(z.object({ id, programId: id })), cursor: id.nullable(),
+  status: z.enum(['new', 'active', 'paused', 'ended']), round: z.number().int().positive(),
+  log: z.array(z.object({ sessionId: id, itemId: id, programId: id, title: z.string(), at: iso })),
+  activations: z.array(z.object({ from: iso, to: iso.nullable() })), createdAt: iso, deletedAt: iso.nullable(), updatedAt: iso,
+})
+const zFavorite = z.object({ id, on: z.boolean(), updatedAt: iso })
 const zSet = z.object({ id, weightKg: pos.nullable(), reps: pos.nullable() })
 const zSession = z.object({
-  id, programId: id, category: cat, day: abc, startedAt: iso, endedAt: iso.nullable(), updatedAt: iso,
-  exercises: z.array(z.object({ id, exerciseId: id, name: z.string(), muscle: z.string(), art: z.string().nullable(), load, unit, variant: z.string().default(''), status: z.enum(['open', 'done', 'skipped']), sets: z.array(zSet), note: z.string() })),
+  id, programId: id, title: z.string().min(1), category: cat, day: abc.nullable(), startedAt: iso, endedAt: iso.nullable(), updatedAt: iso,
+  outcome: z.enum(['completed', 'aborted']).nullable(), plan: z.object({ planId: id, itemId: id }).nullable(),
+  exercises: z.array(z.object({ id, exerciseId: id, name: z.string(), muscle: z.string(), art: z.string().nullable(), load, unit, variantId: id.nullable(), variant: z.string(), status: z.enum(['open', 'done', 'skipped']), sets: z.array(zSet), note: z.string() })),
   cardio: z.array(z.object({ id, type: z.enum(['bike', 'run', 'row']), minutes: z.number().positive(), distanceKm: pos.nullable(), pace: z.string(), note: z.string() })),
   complaints: z.array(z.object({ itemId: id, group: z.string(), label: z.string(), checked: z.boolean() })).nullable(),
   notes: z.array(z.object({ id, text: z.string(), createdAt: iso })),
@@ -44,14 +63,15 @@ const zBackup = z.object({
   app: z.literal('IronPath'), formatVersion: z.literal(BACKUP_FORMAT), appVersion: z.string(), exportedAt: iso,
   data: z.object({
     settings: zSettings, measurements: z.array(zMeasurement), exercises: z.array(zExercise),
-    programs: z.array(zProgram), sessions: z.array(zSession), checklist: z.array(zChecklist),
+    programs: z.array(zProgram), sessions: z.array(zSession), checklist: z.array(zChecklist), favorites: z.array(zFavorite), plans: z.array(zPlan),
   }),
 })
 export type Backup = z.infer<typeof zBackup>
 
-const LISTS = ['measurements', 'exercises', 'programs', 'sessions', 'checklist'] as const
+const LISTS = ['measurements', 'exercises', 'programs', 'sessions', 'checklist', 'favorites', 'plans'] as const
 type ListKey = (typeof LISTS)[number]
-interface Rows { measurements: Measurement[]; exercises: Exercise[]; programs: Program[]; sessions: Session[]; checklist: ChecklistItem[] }
+interface Rows { measurements: Measurement[]; exercises: Exercise[]; programs: Program[]; sessions: Session[]; checklist: ChecklistItem[]; favorites: Favorite[]; plans: Plan[] }
+const TABLES = () => LISTS.map((k) => db.table(k))
 
 /* ---------- export ---------- */
 
@@ -63,12 +83,12 @@ export function backupFileName(username: string, d = new Date()): string {
 }
 
 export async function createBackup(): Promise<Backup> {
-  return db.transaction('r', [db.settings, db.measurements, db.exercises, db.programs, db.sessions, db.checklist], async () => ({
-    app: 'IronPath' as const, formatVersion: BACKUP_FORMAT as 1, appVersion: APP_VERSION, exportedAt: nowIso(),
+  return db.transaction('r', [db.settings, ...TABLES()], async () => ({
+    app: 'IronPath' as const, formatVersion: BACKUP_FORMAT as 2, appVersion: APP_VERSION, exportedAt: nowIso(),
     data: {
       settings: (await db.settings.get('settings')) as Settings,
       measurements: await db.measurements.toArray(), exercises: await db.exercises.toArray(), programs: await db.programs.toArray(),
-      sessions: await db.sessions.toArray(), checklist: await db.checklist.toArray(),
+      sessions: await db.sessions.toArray(), checklist: await db.checklist.toArray(), favorites: await db.favorites.toArray(), plans: await db.plans.toArray(),
     },
   }))
 }
@@ -88,7 +108,7 @@ export function parseBackup(text: string): Backup {
   for (; v < BACKUP_FORMAT; v++) {
     const step = MIGRATIONS[v]
     if (!step) throw new BackupError('Deze oude back-up kan niet meer omgezet worden.')
-    b = { ...step(b), formatVersion: v + 1 }
+    try { b = { ...step(b), formatVersion: v + 1 } } catch { throw new BackupError('Het bestand is beschadigd of onvolledig.') }
   }
   const r = zBackup.safeParse(b)
   if (!r.success) throw new BackupError(`Het bestand is beschadigd of onvolledig (bij: ${r.error.issues[0].path.join(' › ') || 'structuur'}).`)
@@ -111,7 +131,7 @@ const canon = (x: unknown): string => JSON.stringify(x, (_, v) => (v && typeof v
  * Bij een gelijke wijzigingsdatum blijft de versie op dit toestel behouden.
  */
 export function planMerge(local: Rows, incoming: Rows): MergePlan {
-  const rows: Rows = { measurements: [], exercises: [], programs: [], sessions: [], checklist: [] }
+  const rows: Rows = { measurements: [], exercises: [], programs: [], sessions: [], checklist: [], favorites: [], plans: [] }
   const stats = {} as Record<ListKey, MergeStat>
   const activeLocal = local.sessions.find((s) => !s.endedAt)
   let skippedActive = false
@@ -129,6 +149,9 @@ export function planMerge(local: Rows, incoming: Rows): MergePlan {
     }
     stats[k] = st
   }
+  // Er is altijd hoogstens één actieve reeks: die van dit toestel gaat voor.
+  const mine = activePlan(local.plans)
+  if (mine) rows.plans = rows.plans.map((p) => (p.id !== mine.id && p.status === 'active' ? { ...stop(p, 'paused'), updatedAt: p.updatedAt } : p))
   return { rows, stats, skippedActive }
 }
 
@@ -155,15 +178,16 @@ export async function importBackup(b: Backup, mode: 'replace' | 'merge', reason?
   // Op een nieuw toestel is er nog niets om te bewaren.
   if ((await db.settings.get('settings'))?.setupDone)
   await createRestorePoint(reason ?? (mode === 'replace' ? 'Voor vervangen door back-up' : 'Voor samenvoegen met back-up'))
-  await db.transaction('rw', [db.settings, db.measurements, db.exercises, db.programs, db.sessions, db.checklist], async () => {
+  await db.transaction('rw', [db.settings, db.meta, ...TABLES()], async () => {
+    await db.meta.put({ key: 'plansSeeded', value: true })
     if (mode === 'replace') {
       const cur = await db.settings.get('settings')
-      for (const k of LISTS) await db[k].clear()
+      for (const t of TABLES()) await t.clear()
       const last = [cur?.lastExportAt, b.data.settings.lastExportAt, b.exportedAt].filter((x): x is string => !!x).sort().at(-1) ?? null
       await db.settings.put({ ...b.data.settings, lastExportAt: last })
       for (const k of LISTS) await db.table(k).bulkAdd(b.data[k])
     } else {
-      const local = { measurements: await db.measurements.toArray(), exercises: await db.exercises.toArray(), programs: await db.programs.toArray(), sessions: await db.sessions.toArray(), checklist: await db.checklist.toArray() }
+      const local = Object.fromEntries(await Promise.all(LISTS.map(async (k) => [k, await db.table(k).toArray()]))) as unknown as Rows
       const plan = planMerge(local, b.data as Rows)
       for (const k of LISTS) await db.table(k).bulkPut(plan.rows[k])
     }

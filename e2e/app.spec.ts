@@ -11,11 +11,11 @@ test('eerste opstart: gebruikersnaam verplicht, gegevens blijven bewaard', async
   await page.getByRole('button', { name: 'Vrouw' }).click()
   await page.getByRole('button', { name: 'Beginnen' }).click()
   await expect(page.getByText('Vul een gebruikersnaam in om verder te gaan.')).toBeVisible()
-  await page.getByLabel('Gebruikersnaam').fill('Diego')
+  await page.getByLabel('Gebruikersnaam').fill('Sam')
   await page.getByRole('button', { name: 'Beginnen' }).click()
-  await expect(page.getByRole('heading', { name: 'Dag Diego' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Dag Sam' })).toBeVisible()
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Dag Diego' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Dag Sam' })).toBeVisible()
   await tab(page, 'Instellingen')
   await expect(page.getByRole('button', { name: 'Vrouw' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByLabel(/^Lengte/)).toHaveValue('180')
@@ -27,7 +27,7 @@ test('instellingen: naam mag niet leeg, thema blijft bewaard, eigen checklistite
   await p.getByRole('button', { name: 'Gegevens bewaren' }).click()
   await expect(p.getByText('Je vorige naam blijft behouden.')).toBeVisible()
   await p.reload()
-  await expect(p.getByLabel('Gebruikersnaam')).toHaveValue('Diego')
+  await expect(p.getByLabel('Gebruikersnaam')).toHaveValue('Sam')
   await p.getByRole('button', { name: 'Licht' }).click()
   await expect(p.locator('html')).toHaveAttribute('data-theme', 'light')
   await p.reload()
@@ -80,7 +80,7 @@ test('metingen: berekenen, vergelijken, grafiek, aanpassen en verwijderen', asyn
   await expect(p.getByText('Vul je gewicht in, tussen 25 en 400 kg.')).toBeVisible()
 })
 
-test('alle 15 trainingen: eerst bekijken, dan pas starten', async ({ app: p }) => {
+test('alle 15 standaardtrainingen: eerst bekijken, dan pas starten', async ({ app: p }) => {
   for (const [cat, n] of [['Push', 6], ['Pull', 6], ['Legs', 6], ['Full Body', 8], ['Calisthenics', 6]] as const) for (const d of ['A', 'B', 'C']) {
     await tab(p, 'Training')
     await p.getByRole('link', { name: cat }).first().click()
@@ -158,8 +158,10 @@ test('volledige training: willekeurige volgorde, onvolledige set, cardio, klacht
   // het eigen item is de volgende keer beschikbaar
   await start(p, 'Push', 'A')
   await p.getByRole('button', { name: 'Training afronden' }).click()
-  await p.getByRole('button', { name: 'Afronden', exact: true }).click()
-  await p.getByRole('button', { name: 'Toch bewaren' }).click() // lege training vraagt bevestiging
+  // een lege training kan niet afgerond worden, enkel bewaard als afgebroken
+  await expect(p.getByRole('button', { name: 'Afronden', exact: true })).toBeDisabled()
+  await p.getByRole('button', { name: 'Bewaren als afgebroken' }).click()
+  await p.getByRole('dialog').getByRole('button', { name: 'Bewaren als afgebroken' }).click()
   await expect(p.getByLabel('Linkerpink')).toBeVisible()
 })
 
@@ -266,26 +268,21 @@ test('oefeningen beheren: vervangen, toevoegen, verwijderen zonder historiek te 
   await tab(p, 'Training')
   await p.getByRole('link', { name: 'Legs' }).first().click()
   await p.getByRole('link', { name: 'Legs A' }).click()
-  await p.getByRole('link', { name: 'Schema aanpassen' }).click()
+  await p.getByRole('link', { name: 'Training bewerken' }).click()
   await p.getByRole('button', { name: 'Vervangen' }).last().click()
   await p.getByRole('dialog').getByRole('button', { name: 'Eigen oefening maken' }).click()
-  await p.getByLabel('Naam').fill('Farmer walk')
+  await p.getByLabel('Naam').fill('Slee trekken')
   await p.getByRole('button', { name: 'Oefening bewaren' }).click()
-  await tab(p, 'Training')
-  await p.getByRole('link', { name: 'Oefeningen beheren' }).click()
-  await p.getByRole('searchbox').fill('farmer')
-  await expect(p.getByText('Farmer walk')).toBeVisible()
-  await p.goto(p.url().split('#')[0] + '#/schema/legs-A')
+  await expect(p.getByText('Eigen', { exact: true })).toBeVisible()
+  await p.goto(p.url().split('#')[0] + '#/schema/legs-A/bewerken')
   await p.getByRole('button', { name: 'Vervangen' }).last().click()
-  await p.getByRole('dialog').getByRole('searchbox').fill('farmer')
-  await p.getByRole('dialog').getByRole('button', { name: /Farmer walk/ }).click()
-  await expect(p.locator('.item').last()).toContainText('Farmer walk')
-  await tab(p, 'Training')
-  await p.getByRole('link', { name: 'Oefeningen beheren' }).click()
-  await p.getByRole('link', { name: 'Plank aanpassen' }).click()
+  await p.getByRole('dialog').getByRole('searchbox').fill('slee')
+  await p.getByRole('dialog').getByRole('button', { name: /Slee trekken/ }).click()
+  await expect(p.locator('.item').last()).toContainText('Slee trekken')
+  await p.goto(p.url().split('#')[0] + '#/oefeningen/plank/bewerken')
   await p.getByRole('button', { name: 'Oefening verwijderen' }).click()
   await p.getByRole('dialog').getByRole('button', { name: 'Verwijderen' }).click()
-  await expect(p.getByRole('heading', { name: 'Oefeningen' })).toBeVisible()
+  await expect(p.getByRole('heading', { name: 'Oefeningen', exact: true })).toBeVisible()
   await tab(p, 'Historiek')
   await p.locator('a.item').first().click()
   await expect(p.getByText('60 s')).toBeVisible()
@@ -301,10 +298,10 @@ test('back-up: exporteren, ongeldig weigeren, vervangen, samenvoegen, herstelpun
   await p.getByRole('button', { name: 'Back-up maken / Exporteren' }).click()
   const dl = await wait
   const d = new Date()
-  const name = `Diego-${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}.json`
+  const name = `Sam-${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}.json`
   expect(dl.suggestedFilename()).toBe(name)
   const file = JSON.parse(readFileSync(await dl.path(), 'utf8'))
-  expect(file).toMatchObject({ app: 'IronPath', formatVersion: 1 })
+  expect(file).toMatchObject({ app: 'IronPath', formatVersion: 2 })
   expect(file.data.measurements).toHaveLength(1)
   await expect(p.getByText('kan niet controleren of je het bestand echt bewaard hebt')).toBeVisible()
   await expect(p.getByText('Laatste back-up: vandaag.')).toBeVisible()
@@ -316,7 +313,7 @@ test('back-up: exporteren, ongeldig weigeren, vervangen, samenvoegen, herstelpun
   await measure(p, '2026-02-10', '84', '21')
   await tab(p, 'Instellingen')
   await pick(JSON.stringify(file))
-  await expect(p.getByRole('dialog')).toContainText('Back-up van Diego')
+  await expect(p.getByRole('dialog')).toContainText('Back-up van Sam')
   await p.getByRole('button', { name: 'Gegevens samenvoegen' }).click()
   await tab(p, 'Metingen')
   await expect(p.locator('a.item')).toHaveCount(2)
@@ -369,7 +366,7 @@ test('geen horizontale scroll op een smalle iPhone en op desktop', async ({ app:
   const here = p.url().split('#')[1]
   for (const width of [320, 375, 430, 820, 1280]) {
     await p.setViewportSize({ width, height: 800 })
-    for (const h of ['/', '/metingen', '/metingen/nieuw', '/training', '/training/cali', '/training/cali/A', '/schema/cali-A', '/oefeningen', '/oefeningen/push-up', '/historiek', '/instellingen', here]) {
+    for (const h of ['/', '/metingen', '/metingen/nieuw', '/training', '/training/cali', '/schema/cali-A', '/schema/cali-A/bewerken', '/schema/nieuw/bewerken', '/mijn', '/reeksen', '/reeksen/reeks-ppl', '/reeksen/reeks-ppl/bewerken', '/oefeningen', '/oefeningen/push-up', '/oefeningen/push-up/bewerken', '/historiek', '/instellingen', here]) {
       await p.evaluate((x) => { location.hash = x }, h)
       await p.waitForTimeout(60)
       const over = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)

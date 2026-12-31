@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useSyncExternalStore } from 'react'
 import { db } from '../db/db'
-import type { Settings } from '../db/types'
+import type { Program, Settings } from '../db/types'
 import { sortMeasurements } from './body'
 import { checkForUpdate, type VersionManifest } from './update'
 
@@ -10,7 +10,12 @@ export const useMeasurements = () => useLiveQuery(async () => sortMeasurements(a
 /** Nieuwste eerst */
 export const useSessions = () => useLiveQuery(async () => (await db.sessions.orderBy('startedAt').reverse().toArray()))
 export const useExercises = () => useLiveQuery(async () => (await db.exercises.toArray()).sort((a, b) => a.name.localeCompare(b.name, 'nl')))
-export const usePrograms = () => useLiveQuery(() => db.programs.orderBy('id').toArray())
+const programOrder = (p: Program) => `${p.kind === 'standard' ? 0 : 1}${['push', 'pull', 'legs', 'fullbody', 'cali', 'mix'].indexOf(p.category)}${p.day ?? ''}${p.kind === 'custom' ? p.createdAt : ''}`
+/** Alle schema's die nog bestaan: eerst de standaard, dan de eigen trainingen */
+export const usePrograms = () => useLiveQuery(async () => (await db.programs.toArray()).filter((p) => !p.deletedAt).sort((a, b) => programOrder(a).localeCompare(programOrder(b))))
+/** Actieve reeks eerst, dan de meest recent gewijzigde */
+export const usePlans = () => useLiveQuery(async () => (await db.plans.toArray()).filter((p) => !p.deletedAt).sort((a, b) => Number(b.status === 'active') - Number(a.status === 'active') || b.updatedAt.localeCompare(a.updatedAt)))
+export const useFavorites = () => useLiveQuery(async () => new Set((await db.favorites.toArray()).filter((f) => f.on).map((f) => f.id)))
 
 /* ---------- updates ---------- */
 interface UpdateState { manifest: VersionManifest | null; checking: boolean; dialog: boolean; lastCheck: number }

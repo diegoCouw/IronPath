@@ -1,18 +1,23 @@
 import type { Exercise, Program, Session, SessionExercise, WorkoutSet } from '../db/types'
+import { CATEGORY_NAMES } from '../data/meta'
 import { nowIso, num, signed, uid } from './util'
 
-export const CATEGORY_LABEL = { push: 'Push', pull: 'Pull', legs: 'Legs', fullbody: 'Full Body', cali: 'Calisthenics' } as const
+export const CATEGORY_LABEL = CATEGORY_NAMES
 export const CARDIO_LABEL = { bike: 'Fietsen', run: 'Lopen', row: 'Roeien' } as const
-export const sessionTitle = (s: { category: Session['category']; day: string }) => `${CATEGORY_LABEL[s.category]} ${s.day}`
+export const sessionTitle = (s: { title: string } | { name: string }) => ('title' in s ? s.title : s.name)
 
-/** Een momentopname van het schema: latere wijzigingen raken deze sessie niet. */
+/** Een momentopname van het schema: latere wijzigingen aan schema of bibliotheek raken deze sessie niet. */
 export function buildSession(p: Program, exercises: Map<string, Exercise>): Session {
   const t = nowIso()
   return {
-    id: uid(), programId: p.id, category: p.category, day: p.day, startedAt: t, endedAt: null, updatedAt: t,
+    id: uid(), programId: p.id, title: p.name, category: p.category, day: p.day, startedAt: t, endedAt: null, outcome: null, plan: null, updatedAt: t,
     cardio: [], complaints: null, notes: [],
-    exercises: p.exerciseIds.map((id) => exercises.get(id)).filter((e): e is Exercise => !!e && !e.deletedAt)
-      .map((e) => ({ id: uid(), exerciseId: e.id, name: e.name, muscle: e.muscle, art: e.art, load: e.load, unit: e.unit, variant: '', status: 'open', sets: [], note: '' })),
+    exercises: p.items.flatMap((i): SessionExercise[] => {
+      const e = exercises.get(i.exerciseId)
+      if (!e || e.deletedAt) return []
+      const v = e.variants.find((x) => x.id === i.variantId)
+      return [{ id: uid(), exerciseId: e.id, name: e.name, muscle: e.muscle, art: e.art, load: e.load, unit: e.unit, variantId: v?.id ?? null, variant: v?.name ?? '', status: 'open', sets: [], note: '' }]
+    }),
   }
 }
 
@@ -38,8 +43,8 @@ export const findProblems = (s: Session): SetProblem[] =>
   }))
 
 /** Oefeningen met sets zijn uitgevoerd, de rest telt als overgeslagen. */
-export function finishSession(s: Session, at = nowIso()): Session {
-  return { ...s, endedAt: at, updatedAt: at, exercises: s.exercises.map((e) => ({ ...e, status: e.sets.length ? 'done' : 'skipped' })) }
+export function finishSession(s: Session, at = nowIso(), outcome: 'completed' | 'aborted' = 'completed'): Session {
+  return { ...s, endedAt: at, outcome, updatedAt: at, exercises: s.exercises.map((e) => ({ ...e, status: e.sets.length ? 'done' : 'skipped' })) }
 }
 
 export const durationMs = (s: Session, now = Date.now()) => (s.endedAt ? Date.parse(s.endedAt) : now) - Date.parse(s.startedAt)
@@ -48,7 +53,7 @@ export const setCount = (s: Session) => s.exercises.reduce((n, e) => n + e.sets.
 
 /* ---------- vergelijken ---------- */
 
-export const comparable = (a: SessionExercise, b: SessionExercise) => a.load === b.load && a.unit === b.unit && a.variant === b.variant
+export const comparable = (a: SessionExercise, b: SessionExercise) => a.load === b.load && a.unit === b.unit && a.variantId === b.variantId
 export const fullName = (e: Pick<SessionExercise, 'name' | 'variant'>) => (e.variant ? `${e.name} (${e.variant.toLowerCase()})` : e.name)
 
 export interface Previous { session: Session; exercise: SessionExercise }
@@ -57,15 +62,19 @@ export interface Previous { session: Session; exercise: SessionExercise }
  * Vorige keer dat exact dezelfde oefening werd uitgevoerd, met dezelfde manier van registreren
  * (gewicht per hand / totaal, herhalingen / seconden) en in dezelfde variant. Andere oefeningen tellen nooit mee.
  */
-export function findPrevious(sessions: Session[], cur: SessionExercise, before: string, excludeSession: string): Previous | null {
-  let best: Previous | null = null
+export function findPrevious(sessions: Session[], cur: SessionExercise, before: string, own: Session): Previous | null {
+  const same = (s: Session, needDone: boolean) => s.exercises.filter((x) => x.exerciseId === cur.exerciseId && comparable(x, cur) && (!needDone || (x.status === 'done' && x.sets.length)))
+  let best: { session: Session; list: SessionExercise[] } | null = null
   for (const s of sessions) {
-    if (!s.endedAt || s.id === excludeSession || s.startedAt >= before) continue
+    if (!s.endedAt || s.id === own.id || s.startedAt >= before) continue
     if (best && s.startedAt <= best.session.startedAt) continue
-    const e = s.exercises.find((x) => x.exerciseId === cur.exerciseId && x.status === 'done' && x.sets.length && comparable(x, cur))
-    if (e) best = { session: s, exercise: e }
+    const list = same(s, true)
+    if (list.length) best = { session: s, list }
   }
-  return best
+  if (!best) return null
+  // Staat dezelfde oefening meermaals in de training, vergelijk dan de eerste met de eerste, de tweede met de tweede …
+  const nth = Math.max(0, same({ ...own, exercises: own.exercises.map((x) => (x.id === cur.id ? cur : x)) }, false).findIndex((x) => x.id === cur.id))
+  return { session: best.session, exercise: best.list[Math.min(nth, best.list.length - 1)] }
 }
 
 const valid = (sets: WorkoutSet[]) => sets.filter((s) => validWeight(s.weightKg) && validReps(s.reps)) as { id: string; weightKg: number; reps: number }[]
@@ -103,18 +112,3 @@ export function fmtSet(s: WorkoutSet, e: Pick<SessionExercise, 'load' | 'unit'>)
 export const isWeighted = (e: Pick<SessionExercise, 'load' | 'sets'>) => e.load === 'body' && e.sets.some((s) => (s.weightKg ?? 0) > 0)
 export const loadLabel = (l: SessionExercise['load']) => (l === 'perHand' ? 'kg per hand' : l === 'body' ? 'extra kg' : 'kg')
 export const unitLabel = (u: SessionExercise['unit']) => (u === 'seconds' ? 'seconden' : 'herhalingen')
-
-/**
- * Voorstel voor de volgende training. Push/Pull/Legs wisselen af (Push A → Pull A → Legs A → Push B …);
- * Full Body en Calisthenics lopen binnen hun eigen reeks A → B → C door.
- */
-const ROTATIONS = [
-  ['push-A', 'pull-A', 'legs-A', 'push-B', 'pull-B', 'legs-B', 'push-C', 'pull-C', 'legs-C'],
-  ['fullbody-A', 'fullbody-B', 'fullbody-C'],
-  ['cali-A', 'cali-B', 'cali-C'],
-]
-export function nextProgramId(sessions: Session[]): string {
-  const last = sessions.filter((s) => s.endedAt).sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0]
-  const r = ROTATIONS.find((x) => x.includes(last?.programId)) ?? ROTATIONS[0]
-  return last ? r[(r.indexOf(last.programId) + 1) % r.length] : r[0]
-}

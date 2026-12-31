@@ -32,6 +32,8 @@ export interface Pose {
   leg2?: Limb
   foot?: number
   foot2?: number
+  /** romp korter door perspectief (vooraanzicht, voorover gebogen) */
+  tl?: number
   /** schouders optrekken (vooraanzicht) */
   shrug?: number
 }
@@ -63,6 +65,14 @@ export interface Scene {
   /** punt waarvan de bewegingsrichting met een pijl getoond wordt */
   track?: (j: Joints) => P
   off?: P
+  /** rechte pijl van/naar vaste punten, als het gevolgde punt niets zegt */
+  arrowTo?: [P, P]
+  /** de hele figuur kantelen: hoek in positie 1 en 2, draaipunt in de figuur en plaats in beeld */
+  spin?: { a: number; b: number; pivot: P; to: P }
+  /** extra uitleg bij de illustratie, bv. een ander gezichtspunt */
+  note?: string
+  /** bovenaanzicht: geen vloerlijn */
+  top?: boolean
   /** ook gespiegeld tonen (vooraanzicht) */
   mirrorArrow?: boolean
 }
@@ -105,6 +115,7 @@ export function mixPose(a: Pose, b: Pose, t: number): Pose {
     foot: m(a.foot, b.foot, 90),
     foot2: a.foot2 === undefined ? undefined : m(a.foot2, b.foot2, 90),
     shrug: m(a.shrug, b.shrug, 0),
+    tl: m(a.tl, b.tl, 1),
   }
 }
 
@@ -141,7 +152,7 @@ export function joints(p: Pose, view: Scene['view']): Joints {
   const t = p.torso ?? 0
   const up: P = [Math.sin(rad(t)), -Math.cos(rad(t))]
   const fr: P = [Math.cos(rad(t)), Math.sin(rad(t))]
-  const sh0 = add(p.hip, up, L.torso)
+  const sh0 = add(p.hip, up, L.torso * (p.tl ?? 1))
   if (view === 'side') {
     const sh = sh0
     const hd = t + (p.head ?? 0)
@@ -371,11 +382,12 @@ function headFront(j: Joints, back: boolean): string {
 /* ---------- pijl ---------- */
 
 function arrow(s: Scene): string {
-  if (!s.track) return ''
+  if (!s.track && !s.arrowTo) return ''
   const N = 14
   const off = s.off ?? [0, 0]
   const pts: P[] = []
-  for (let i = 0; i <= N; i++) pts.push(add(s.track(joints(mixPose(s.a, s.b, 0.06 + (i / N) * 0.88), s.view)), off))
+  if (s.arrowTo) for (let i = 0; i <= N; i++) pts.push([mix(s.arrowTo[0][0], s.arrowTo[1][0], i / N), mix(s.arrowTo[0][1], s.arrowTo[1][1], i / N)])
+  else for (let i = 0; i <= N; i++) pts.push(add(s.track!(joints(mixPose(s.a, s.b, 0.06 + (i / N) * 0.88), s.view)), off))
   const draw = (q: P[]) => {
     const e = q[N]
     const b = q[N - 3]
@@ -396,8 +408,12 @@ export function renderScene(s: Scene, t: number, withArrow = true): string {
   const p = mixPose(s.a, s.b, t)
   const j = joints(p, s.view)
   const m = new Set(s.muscles)
-  let o = `<path d="M18,214H302" stroke="var(--art-floor)" stroke-width="3" stroke-linecap="round"/>`
+  let o = s.top ? '' : `<path d="M18,214H302" stroke="var(--art-floor)" stroke-width="3" stroke-linecap="round"/>`
   o += s.back?.(j, t) ?? ''
+  if (s.spin) {
+    const { a, b, pivot, to } = s.spin
+    o += `<g transform="translate(${pt(to)}) rotate(${n(mix(a, b, t))}) translate(${n(-pivot[0])},${n(-pivot[1])})">`
+  }
   if (s.view === 'side') {
     o += armSide(j.sh, j.elbow2, j.hand2, false, m)
     o += legSide(j.hip, j.knee2, j.ankle2, p.foot2 ?? p.foot ?? 90, false, m)
@@ -415,6 +431,7 @@ export function renderScene(s: Scene, t: number, withArrow = true): string {
     o += s.mid?.(j, t) ?? ''
     o += armFront([x - 20, sy], j.elbow2, j.hand2, m, back, -1) + armFront([x + 20, sy], j.elbow, j.hand, m, back, 1)
   }
+  if (s.spin) o += '</g>'
   o += s.front?.(j, t) ?? ''
   if (withArrow) o += arrow(s)
   return o

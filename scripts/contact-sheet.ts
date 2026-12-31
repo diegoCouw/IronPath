@@ -1,7 +1,7 @@
 // Ontwikkelhulp: rendert alle illustraties naar één PNG om ze visueel te controleren.
 // Gebruik: npx vite-node scripts/contact-sheet.ts [licht|donker] [filter,filter]
 import sharp from 'sharp'
-import { SCENES } from '../src/art/scenes'
+import { SCENES } from '../src/art'
 import { reachIssues, renderScene } from '../src/art/rig'
 const [mode = 'licht', filter, scale = '1'] = process.argv.slice(2)
 const V: Record<string, string> = mode === 'licht'

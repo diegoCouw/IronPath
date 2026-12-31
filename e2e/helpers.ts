@@ -16,14 +16,15 @@ export const test = base.extend<{ site: Site; app: Page }>({
 })
 export { expect }
 
-export async function setup(p: Page, name = 'Diego') {
+export async function setup(p: Page, name = 'Sam') {
   await p.getByLabel('Gebruikersnaam').fill(name)
   await p.getByLabel(/Geboortedatum/).fill('1992-05-14')
   await p.getByLabel(/^Lengte/).fill('180')
   await p.getByRole('button', { name: 'Beginnen' }).click()
   await expect(p.getByRole('heading', { name: `Dag ${name}` })).toBeVisible()
 }
-export const tab = (p: Page, name: string) => p.getByRole('navigation').getByRole('link', { name }).click()
+export const go = (p: Page, h: string) => p.evaluate((x) => { location.hash = x }, h)
+export const tab = (p: Page, name: string) => p.getByRole('navigation').getByRole('link', { name: new RegExp(`^${name}( ?Update beschikbaar)?$`) }).click()
 export async function measure(p: Page, date: string, kg: string, fat: string, waist = '') {
   await tab(p, 'Metingen')
   await p.getByRole('link', { name: 'Meting', exact: true }).click()

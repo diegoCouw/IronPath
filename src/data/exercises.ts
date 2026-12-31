@@ -1,5 +1,7 @@
 import type { Category, Day, LoadType, RepUnit } from '../db/types'
 import { DETAILS } from './details'
+import { LIBRARY } from './library'
+import { BASE_META, decodeMeta, type Meta } from './meta'
 
 export interface SeedExercise {
   id: string
@@ -25,11 +27,11 @@ const BODY: Extra = { load: 'body' }
 const HAND: Extra = { load: 'perHand' }
 
 /** Verhoog dit nummer als teksten wijzigen: niet-aangepaste standaardoefeningen worden dan ververst. */
-export const SEED_VERSION = 1
+export const SEED_VERSION = 2
 
-export const MUSCLES = ['Borst', 'Schouders', 'Triceps', 'Rug', 'Biceps', 'Trapezius', 'Quadriceps', 'Hamstrings', 'Billen', 'Heupen', 'Kuiten', 'Core', 'Onderrug', 'Onderarmen'] as const
+export const MUSCLES = ['Borst', 'Schouders', 'Triceps', 'Rug', 'Biceps', 'Trapezius', 'Quadriceps', 'Hamstrings', 'Billen', 'Heupen', 'Kuiten', 'Core', 'Onderrug', 'Onderarmen', 'Functioneel'] as const
 
-export const SEED_EXERCISES: SeedExercise[] = [
+const BASE: SeedExercise[] = [
   // Push A – zware borst
   e('bench-press', 'Barbell bench press', 'Borst', ['Triceps', 'Schouders'],
     'Lig op de vlakke bank, laat de stang gecontroleerd tot op je borst zakken en druk ze weer recht omhoog.',
@@ -324,6 +326,13 @@ export const SEED_EXERCISES: SeedExercise[] = [
     ['Schouders boven je handen', 'Heupen laag', 'Kies een tempo dat je kan volhouden'],
     ['Vertraag als je heupen op en neer gaan'], { load: 'body', unit: 'seconds' }),
 ]
+
+/** De volledige standaardbibliotheek */
+export const SEED_EXERCISES: (SeedExercise & Meta)[] = [
+  ...BASE.map((b) => ({ ...b, description: `${b.description} ${BASE_META[b.id][1]}`, ...decodeMeta(BASE_META[b.id][0]) })),
+  ...LIBRARY.map(({ meta, ...b }) => ({ ...b, ...decodeMeta(meta) })),
+]
+export const SEED_BY_ID = new Map(SEED_EXERCISES.map((s) => [s.id, s]))
 
 export interface SeedProgram { id: string; category: Category; day: Day; focus: string; exerciseIds: string[] }
 

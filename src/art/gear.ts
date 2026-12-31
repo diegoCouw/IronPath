@@ -87,3 +87,17 @@ export const grip = (c: P, ang = 0, len = 11) => {
 export const roller = (c: P, r = 7) => `<circle cx="${n(c[0])}" cy="${n(c[1])}" r="${r}" fill="${PAD}" stroke="${INK}" stroke-width="1.8"/><circle cx="${n(c[0])}" cy="${n(c[1])}" r="1.8" fill="${HUB}"/>`
 export const mat = (x1: number, x2: number) => tube(`M${x1},212H${x2}`, 4, PAD)
 export const block = (x: number, y: number, w: number) => `<rect x="${n(x)}" y="${n(y)}" width="${w}" height="${n(213 - y)}" rx="3" fill="${PAD}" stroke="${INK}" stroke-width="1.8"/>`
+
+/** Kettlebell; de hand houdt het handvat vast. ang: 0 = hangt recht naar beneden */
+export const kb = (hand: P, ang = 0) =>
+  `<g transform="translate(${n(hand[0])} ${n(hand[1])}) rotate(${n(ang)})"><path d="M-6,1C-8,-5 8,-5 6,1L8,9H-8Z" fill="none" stroke="${INK}" stroke-width="7" stroke-linejoin="round"/><path d="M-6,1C-8,-5 8,-5 6,1L8,9H-8Z" fill="none" stroke="${STEEL}" stroke-width="3.8" stroke-linejoin="round"/>` +
+  `<circle cx="0" cy="17" r="11" fill="${PLATE}" stroke="${INK}" stroke-width="1.8"/><circle cx="0" cy="17" r="4.4" fill="none" stroke="${INK}" stroke-opacity=".5" stroke-width="1.5"/></g>`
+export const ball = (c: P, r = 12) => `<circle cx="${n(c[0])}" cy="${n(c[1])}" r="${r}" fill="${PAD}" stroke="${INK}" stroke-width="1.8"/><path d="M${n(c[0] - r * 0.8)},${n(c[1] - r * 0.3)}Q${n(c[0])},${n(c[1] + r * 0.4)} ${n(c[0] + r * 0.8)},${n(c[1] - r * 0.3)}" fill="none" stroke="${INK}" stroke-opacity=".5" stroke-width="1.5"/>`
+/** Weerstandsband */
+export const band = (...pts: P[]) => tube('M' + pts.map(pt).join('L'), 2.6, '#f2b632')
+/** Rail van de Smith machine, achter de figuur */
+export const smithRail = (x: number, top = 26) => bar([[x, 209], [x, top]], 5) + bar([[x - 16, 210], [x + 16, 210]], 4) + bar([[x - 10, top], [x + 10, top]], 4)
+/** Haak waarmee de stang aan de rail vastzit */
+export const smithHook = (c: P) => `<rect x="${n(c[0] - 6)}" y="${n(c[1] - 9)}" width="12" height="18" rx="3" fill="${STEEL}" stroke="${INK}" stroke-width="1.8"/>`
+export const wall = (x: number, w = 18) => `<rect x="${x}" y="40" width="${w}" height="173" fill="${PAD}" stroke="${INK}" stroke-width="1.8"/>`
+export const post = (x: number, y: number) => bar([[x, 209], [x, y]], 5) + bar([[x - 14, 210], [x + 14, 210]], 4)

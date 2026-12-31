@@ -4,7 +4,7 @@ import { fmtDate, fmtTime, plural } from '../lib/util'
 import { Note } from '../ui/bits'
 import { confirmDialog, Sheet, toast } from '../ui/feedback'
 
-const LABEL = { measurements: 'Metingen', sessions: 'Trainingen', exercises: 'Oefeningen', programs: 'Schema’s', checklist: 'Checklistitems' } as const
+const LABEL = { measurements: 'Metingen', sessions: 'Trainingen', exercises: 'Oefeningen', programs: 'Trainingsschema’s', plans: 'Trainingsreeksen', favorites: 'Favorieten', checklist: 'Checklistitems' } as const
 type K = keyof typeof LABEL
 const KEYS = Object.keys(LABEL) as K[]
 

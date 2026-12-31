@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { db } from '../src/db/db'
-import { ensureSeed, saveSettings, startSession, updateSession } from '../src/db/repo'
+import { activatePlan, ensureSeed, saveSettings, toggleFavorite, startSession, updateSession } from '../src/db/repo'
 import type { Measurement } from '../src/db/types'
 import { backupFileName, backupState, createBackup, importBackup, localRows, parseBackup, planMerge } from '../src/lib/backup'
 import { finishSession } from '../src/lib/session'
@@ -12,14 +12,14 @@ const json = async () => JSON.parse(JSON.stringify(await createBackup()))
 beforeEach(async () => {
   await Promise.all(db.tables.map((t) => t.clear()))
   await ensureSeed(true)
-  await saveSettings({ username: 'Diego', setupDone: true })
+  await saveSettings({ username: 'Sam', setupDone: true })
 })
 
 describe('bestandsnaam', () => {
   const d = new Date(2026, 11, 31)
-  it('volgt gebruikersnaam-dd-mm-yyyy.json', () => { expect(backupFileName('Diego', d)).toBe('Diego-31-12-2026.json') })
+  it('volgt gebruikersnaam-dd-mm-yyyy.json', () => { expect(backupFileName('Sam', d)).toBe('Sam-31-12-2026.json') })
   it('verwerkt spaties en speciale tekens', () => {
-    expect(backupFileName(' Diego  Couw ', d)).toBe('Diego_Couw-31-12-2026.json')
+    expect(backupFileName(' Sam  Couw ', d)).toBe('Sam_Couw-31-12-2026.json')
     expect(backupFileName('José/../:*?"<>|', d)).toBe('José-31-12-2026.json'.replace('José', 'José'))
     expect(backupFileName('///', d)).toBe('IronPath-31-12-2026.json')
   })
@@ -53,20 +53,22 @@ describe('30 dagen', () => {
 describe('import', () => {
   it('heen en terug geeft exact dezelfde gegevens, ook voor Full Body en Calisthenics', async () => {
     await db.measurements.add(m('a', 80))
-    for (const p of ['fullbody-A', 'cali-A']) {
+    await toggleFavorite('dips')
+    await activatePlan('reeks-ppl')
+    for (const p of ['fullbody-A', 'cali-A', 'push-A']) {
       const s = await startSession(p)
-      await updateSession(s.id, (x) => ({ ...finishSession({ ...x, exercises: x.exercises.map((e, i) => (i ? e : { ...e, variant: 'Diamond', sets: [{ id: 's1', weightKg: 0, reps: 15 }] })) }), cardio: [{ id: 'c', type: 'row', minutes: 20, distanceKm: null, pace: '', note: '' }], complaints: [{ itemId: 'std-nek', group: 'Rug', label: 'Nek', checked: true }], notes: [{ id: 'n', text: 'Druk', createdAt: x.startedAt }] }))
+      await updateSession(s.id, (x) => ({ ...finishSession({ ...x, exercises: x.exercises.map((e, i) => (i ? e : { ...e, variantId: 'push-up--diamond', variant: 'Diamond', sets: [{ id: 's1', weightKg: 0, reps: 15 }] })) }), cardio: [{ id: 'c', type: 'row', minutes: 20, distanceKm: null, pace: '', note: '' }], complaints: [{ itemId: 'std-nek', group: 'Rug', label: 'Nek', checked: true }], notes: [{ id: 'n', text: 'Druk', createdAt: x.startedAt }] }))
     }
     const before = await dump()
     const file = JSON.stringify(await createBackup())
-    await db.sessions.clear()
-    await db.measurements.clear()
+    await Promise.all([db.sessions, db.measurements, db.favorites, db.plans, db.programs].map((t) => t.clear()))
     await importBackup(parseBackup(file), 'replace')
     const after = JSON.parse(await dump())
     const old = JSON.parse(before)
     expect(after.sessions).toEqual(old.sessions)
     expect(after.measurements).toEqual(old.measurements)
-    expect(after.programs).toEqual(old.programs)
+    for (const k of ['programs', 'plans', 'favorites', 'exercises']) expect(after[k], k).toEqual(old[k])
+    expect(after.plans.find((p: { id: string }) => p.id === 'reeks-ppl').status).toBe('active')
   })
   it('weigert ongeldige bestanden zonder iets te wijzigen', async () => {
     await db.measurements.add(m('a', 80))
@@ -87,7 +89,7 @@ describe('import', () => {
   it('een fout tijdens het schrijven draait alles terug', async () => {
     await db.measurements.add(m('a', 80))
     const b = parseBackup(JSON.stringify(await json()))
-    b.data.checklist.push(b.data.checklist[0]) // dubbele sleutel: laatste tabel mislukt
+    b.data.plans.push(b.data.plans[0]) // dubbele sleutel: laatste tabel mislukt
     const before = await dump()
     await expect(importBackup(b, 'replace')).rejects.toThrow()
     expect(await dump()).toBe(before)
@@ -102,7 +104,7 @@ describe('import', () => {
     await importBackup(p, 'merge')
     const r = Object.fromEntries((await db.measurements.toArray()).map((x) => [x.id, x.weightKg]))
     expect(r).toEqual({ gelijk: 80, 'lokaal-nieuwer': 81, 'back-up-nieuwer': 71, nieuw: 72 })
-    expect((await db.settings.get('settings'))!.username).toBe('Diego')
+    expect((await db.settings.get('settings'))!.username).toBe('Sam')
     expect(await db.restorePoints.count()).toBe(1)
   })
   it('samenvoegen start nooit een tweede lopende training', async () => {
