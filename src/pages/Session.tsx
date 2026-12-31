@@ -1,16 +1,18 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useRef, useState } from 'react'
 import { db } from '../db/db'
-import { activeChecklist, addChecklistItem, closeSession, updateSession } from '../db/repo'
-import type { CardioEntry, CardioType, ChecklistItem, ComplaintEntry, Session, SessionExercise, WorkoutSet } from '../db/types'
-import { nextItem, position } from '../lib/plans'
+import { alternatives, guide, guideText, progressTip } from '../data/coach'
+import { activeChecklist, addChecklistItem, addToSession, closeSession, swapInSession, updateSession } from '../db/repo'
+import type { CardioEntry, CardioType, ChecklistItem, ComplaintEntry, Exercise, Session, SessionExercise, WorkoutSet } from '../db/types'
+import { position, willAdvance } from '../lib/plans'
 import { back, go } from '../lib/router'
-import { CARDIO_LABEL, compare, durationMs, findPrevious, findProblems, fmtSet, fullName, isWeighted, loadLabel, newSet, sessionTitle, setCount, setProblem, topSet, unitLabel, validReps, validWeight, type Comparison, type Previous } from '../lib/session'
-import { useSessions } from '../lib/store'
+import { CARDIO_LABEL, compare, durationMs, endTime, findPrevious, findProblems, fmtSet, fullName, hasWork, isAssisted, isWeighted, loadLabel, newSet, sessionTitle, setCount, setProblem, topSet, unitLabel, validReps, validWeight, type Comparison, type Previous } from '../lib/session'
+import { useExercises, usePastWith } from '../lib/store'
 import { fmtDate, fmtDuration, fmtTime, nowIso, num, parseNum, plural, signed, uid } from '../lib/util'
 import { ArtThumb } from '../ui/Art'
 import { Barbell, type PlateState } from '../ui/Barbell'
 import { Err, Note, NumInput, Seg, Stepper, Top } from '../ui/bits'
+import { ExercisePicker } from '../ui/ExercisePicker'
 import { confirmDialog, Sheet, toast } from '../ui/feedback'
 import { Icon } from '../ui/Icon'
 import { ExerciseInfoById } from './ExerciseInfo'
@@ -27,12 +29,17 @@ const homeOf = (s: Session) => (s.endedAt ? `/historiek/${s.id}` : `/sessie/${s.
 export function NotesEditor({ s }: { s: Session }) {
   const [text, setText] = useState('')
   const [edit, setEdit] = useState<string | null>(null)
+  // Vergeten op "bewaren" te tikken? Bij het verlaten van het scherm wordt de tekst alsnog bewaard.
+  const store = (t: string, noteId: string | null) => updateSession(s.id, (x) => ({ ...x, notes: noteId ? x.notes.map((n) => (n.id === noteId ? { ...n, text: t } : n)) : [...x.notes, { id: uid(), text: t, createdAt: nowIso() }] }))
+  const pending = useRef({ text: '', edit: null as string | null })
+  useEffect(() => { pending.current = { text, edit } }, [text, edit])
+  useEffect(() => () => { const p = pending.current; if (p.text.trim()) void store(p.text.trim(), p.edit) }, [])
   const save = async () => {
     const t = text.trim()
     if (!t) return
-    await updateSession(s.id, (x) => ({ ...x, notes: edit ? x.notes.map((n) => (n.id === edit ? { ...n, text: t } : n)) : [...x.notes, { id: uid(), text: t, createdAt: nowIso() }] }))
-    setText('')
+    setText('') // meteen leeg, zodat dubbel tikken niet twee keer bewaart
     setEdit(null)
+    await store(t, edit)
     toast('Notitie bewaard')
   }
   return (
@@ -78,6 +85,7 @@ function CardioFields({ s, cur }: { s: Session; cur?: CardioEntry }) {
   const [pace, setPace] = useState(cur?.pace ?? '')
   const [note, setNote] = useState(cur?.note ?? '')
   const [errs, setErrs] = useState<{ min?: string; km?: string }>({})
+  const [newId] = useState(uid)
   const m = parseNum(min)
   const d = parseNum(km)
   const suggestion = m && d && m > 0 && d > 0
@@ -91,8 +99,8 @@ function CardioFields({ s, cur }: { s: Session; cur?: CardioEntry }) {
     }
     setErrs(e)
     if (e.min || e.km) return
-    const c: CardioEntry = { id: cur?.id ?? uid(), type, minutes: m!, distanceKm: d, pace: pace.trim() || suggestion, note: note.trim() }
-    await updateSession(s.id, (x) => ({ ...x, cardio: cur ? x.cardio.map((y) => (y.id === c.id ? c : y)) : [...x.cardio, c] }))
+    const c: CardioEntry = { id: cur?.id ?? newId, type, minutes: m!, distanceKm: d, pace: pace.trim() || suggestion, note: note.trim() }
+    await updateSession(s.id, (x) => ({ ...x, cardio: x.cardio.some((y) => y.id === c.id) ? x.cardio.map((y) => (y.id === c.id ? c : y)) : [...x.cardio, c] }))
     toast('Cardio bewaard')
     back(homeOf(s))
   }
@@ -128,6 +136,8 @@ export function SessionPage({ id }: { id: string }) {
   const s = useSession(id)
   const [info, setInfo] = useState<SessionExercise | null>(null)
   const [problems, setProblems] = useState(false)
+  const [pick, setPick] = useState(false)
+  const all = useExercises()
   useEffect(() => { if (s?.endedAt) go(`/historiek/${s.id}`, true) }, [s])
   if (s === undefined) return null
   if (!s) return <Gone />
@@ -136,7 +146,7 @@ export function SessionPage({ id }: { id: string }) {
   const list = findProblems(s)
   const state = (e: SessionExercise) => {
     const n = plural(e.sets.length, 'set', 'sets')
-    if (e.status === 'done') { const t = topSet(e.sets); return <><Icon n="check" size={16} />{n}{t && `, top ${fmtSet({ id: '', ...t }, e)}`}</> }
+    if (e.status === 'done') { const t = topSet(e); return <><Icon n="check" size={16} />{n}{t && `, top ${fmtSet({ id: '', ...t }, e)}`}</> }
     if (e.sets.length) return <>Bezig, {n}</>
     return e.status === 'skipped' ? <><Icon n="skip" size={16} />Overgeslagen</> : <>Nog te doen</>
   }
@@ -155,10 +165,12 @@ export function SessionPage({ id }: { id: string }) {
           <button className="icon-btn info" aria-label={`Info over ${e.name}`} onClick={() => setInfo(e)}><Icon n="info" /></button>
         </div>
       ))}</div>
+      <button className="btn soft" style={{ background: 'var(--surface)' }} onClick={() => setPick(true)}><Icon n="plus" size={20} />Oefening toevoegen</button>
       <CardioList s={s} />
       <NotesEditor s={s} />
       <div className="dock"><div><button className="btn cat big" onClick={() => (list.length ? setProblems(true) : go(`/sessie/${s.id}/afronden`))}><Icon n="flag" size={22} />Training afronden</button></div></div>
       {info && <ExerciseInfoById id={info.exerciseId} fallback={info} onClose={() => setInfo(null)} />}
+      {pick && all && <ExercisePicker all={all} items={s.exercises} own={false} onClose={() => setPick(false)} onDone={async (ids) => { setPick(false); await addToSession(s.id, ids); toast(ids.length > 1 ? 'Oefeningen toegevoegd' : 'Oefening toegevoegd') }} />}
       {problems && list.length > 0 && <ProblemSheet s={s} onClose={() => setProblems(false)} />}
     </div>
   )
@@ -188,15 +200,16 @@ const fromDraft = (d: Draft): WorkoutSet => {
 }
 
 export function ComparisonView({ c, e, prev }: { c: Comparison | null; e: SessionExercise; prev: Previous }) {
-  const a = topSet(prev.exercise.sets)
-  const b = topSet(e.sets)
+  const a = topSet(prev.exercise)
+  const b = topSet(e)
+  const up = isAssisted(e) ? -1 : 1
   const word = unitLabel(e.unit)
   const total = (x: SessionExercise) => x.sets.reduce((n, s) => n + (s.reps ?? 0), 0)
-  const cell = (d: number, digits = 0) => <span className={`delta ${d > 0 ? 'good' : ''}`}><b>{signed(d, digits)}</b></span>
+  const cell = (d: number, digits = 0, k = 1) => <span className={`delta ${d * k > 0 ? 'good' : ''}`}><b>{signed(d, digits)}</b></span>
   return (
     <div className="stack tight">
-      <table><thead><tr><th /><th className="r">Vorige keer</th><th className="r">Deze keer</th><th className="r">Verschil</th></tr></thead><tbody>
-        <tr><td>Topset</td><td className="r">{a ? fmtSet({ id: '', ...a }, e) : '–'}</td><td className="r">{b ? fmtSet({ id: '', ...b }, e) : '–'}</td><td className="r">{c ? <>{cell(c.topDiff, 2)} kg</> : '–'}</td></tr>
+      <table className="cmp"><thead><tr><th><span className="vh">Waarde</span></th><th className="r">Vorige keer</th><th className="r">Deze keer</th><th className="r">Verschil</th></tr></thead><tbody>
+        <tr><td>Topset</td><td className="r">{a ? fmtSet({ id: '', ...a }, e) : '–'}</td><td className="r">{b ? fmtSet({ id: '', ...b }, e) : '–'}</td><td className="r">{c ? <>{cell(c.topDiff, 2, up)} kg</> : '–'}</td></tr>
         <tr><td>Totaal {word}</td><td className="r">{total(prev.exercise)}</td><td className="r">{total(e)}</td><td className="r">{c ? cell(c.repsDiff) : '–'}</td></tr>
         <tr><td>Sets</td><td className="r">{prev.exercise.sets.length}</td><td className="r">{e.sets.length}</td><td className="r">{c ? cell(c.setsDiff) : '–'}</td></tr>
       </tbody></table>
@@ -207,16 +220,19 @@ export function ComparisonView({ c, e, prev }: { c: Comparison | null; e: Sessio
 
 export function ExerciseLog({ id, ex }: { id: string; ex: string }) {
   const s = useSession(id)
-  const sessions = useSessions()
-  if (s === undefined || !sessions) return null
   const e = s?.exercises.find((x) => x.id === ex)
+  const past = usePastWith(e?.exerciseId)
+  const all = useExercises()
+  if (s === undefined) return null
   if (!s || !e) return <Gone />
-  return <LogForm s={s} e={e} sessions={sessions} />
+  if (!past || !all) return null
+  return <LogForm key={e.exerciseId} s={s} e={e} sessions={past} all={all} />
 }
 
-function LogForm({ s, e, sessions }: { s: Session; e: SessionExercise; sessions: Session[] }) {
+function LogForm({ s, e, sessions, all }: { s: Session; e: SessionExercise; sessions: Session[]; all: Exercise[] }) {
   const live = !s.endedAt
-  const library = useLiveQuery(() => db.exercises.get(e.exerciseId), [e.exerciseId])
+  const library = all.find((x) => x.id === e.exerciseId)
+  const [swap, setSwap] = useState(false)
   const [picked, setPicked] = useState({ id: e.variantId, name: e.variant })
   const v = { variantId: picked.id, variant: picked.name }
   const prev = findPrevious(sessions, { ...e, ...v }, s.startedAt, s)
@@ -233,13 +249,17 @@ function LogForm({ s, e, sessions }: { s: Session; e: SessionExercise; sessions:
   // Tijdens een lopende training wordt elke wijziging meteen bewaard: niets gaat verloren als iOS de app sluit.
   const write = (drafts: Draft[], nv = v) => { if (live) void updateSession(s.id, (x) => ({ ...x, exercises: x.exercises.map((y) => (y.id === e.id ? { ...y, sets: drafts.map(fromDraft), ...nv, status: 'open' } : y)) })) }
   const change = (next: Draft[]) => { setSets(next); write(next) }
+  // Eén tik voor "nog eens hetzelfde": de vorige set, of bij de eerste set die van de vorige keer
+  const last = parsed[parsed.length - 1]
+  const same = last ? (setProblem(last, e.unit) ? null : last) : prev?.exercise.sets[0] ?? null
+  const scrollDown = () => requestAnimationFrame(() => listEnd.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+  const repeat = () => { if (!same) return; change([...sets, { id: uid(), w: toText(same.weightKg), r: toText(same.reps) }]); setShow(false); scrollDown() }
   const add = () => {
-    const last = parsed[parsed.length - 1]
     const before = prev?.exercise.sets[sets.length]
     const base = newSet({ id: '', weightKg: bw ? 0 : last?.weightKg ?? before?.weightKg ?? (e.load === 'body' ? 0 : null), reps: null })
     change([...sets, { id: base.id, w: toText(base.weightKg), r: '' }])
     setShow(false)
-    requestAnimationFrame(() => listEnd.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+    scrollDown()
   }
   const pickVariant = (id: string | null, name: string) => {
     setPicked({ id, name })
@@ -264,17 +284,23 @@ function LogForm({ s, e, sessions }: { s: Session; e: SessionExercise; sessions:
   const variants = e.variantId && !known.some((x) => x.id === e.variantId) ? [...known, { id: e.variantId, name: e.variant }] : known
   const cmp = prev && sets.length ? compare(cur, prev.exercise) : null
   const unit = unitLabel(e.unit)
+  const g = library ? guide(library) : null
+  const tip = live && g && prev && !sets.length ? progressTip(prev.exercise, g, e.load, isAssisted(e)) : null
+  // Een oude training aanpassen wordt pas bewaard met de knop: waarschuw als je zonder bewaren weggaat
+  const dirty = !live && (note !== e.note || picked.id !== e.variantId || JSON.stringify(parsed) !== JSON.stringify(e.sets))
+  const leave = async () => { if (!dirty || (await confirmDialog({ title: 'Wijzigingen weggooien?', body: 'Je hebt je aanpassingen nog niet bewaard.', ok: 'Weggooien', danger: true }))) back(home) }
   return (
     <div className="stack" data-cat={s.category} style={{ gap: 16 }}>
-      <Top title={e.name} backTo={home}><button className="icon-btn on-bg" aria-label="Info" onClick={() => setInfo(true)}><Icon n="info" /></button></Top>
-      {variants.length > 0 && <section className="card" style={{ gap: 10 }}><h3>Variant</h3><div className="chips" role="group" aria-label="Variant"><button type="button" aria-pressed={!picked.id} onClick={() => pickVariant(null, '')}>Gewoon</button>{variants.map((x) => <button key={x.id} type="button" aria-pressed={x.id === picked.id} onClick={() => pickVariant(x.id, x.name)}>{x.name}</button>)}</div></section>}
+      <Top title={e.name} backTo={home} onBack={leave}><button className="icon-btn on-bg" aria-label="Info" onClick={() => setInfo(true)}><Icon n="info" /></button></Top>
+      {variants.length > 0 && <section className="card" style={{ gap: 10 }}><h2 className="h3">Variant</h2><div className="chips" role="group" aria-label="Variant"><button type="button" aria-pressed={!picked.id} onClick={() => pickVariant(null, '')}>Gewoon</button>{variants.map((x) => <button key={x.id} type="button" aria-pressed={x.id === picked.id} onClick={() => pickVariant(x.id, x.name)}>{x.name}</button>)}</div></section>}
       {prev ? <section className="card" style={{ gap: 6 }}>
-        <div className="between"><h3>Vorige keer</h3><span className="sub">{fmtDate(prev.session.startedAt)}, {sessionTitle(prev.session)}</span></div>
+        <div className="between"><h2 className="h3">Vorige keer</h2><span className="sub">{fmtDate(prev.session.startedAt)}, {sessionTitle(prev.session)}</span></div>
         <p className="tnum" style={{ fontWeight: 620 }}>{prev.exercise.sets.map((x) => fmtSet(x, prev.exercise)).join('  |  ')}</p>
         {prev.exercise.note && <p className="sub">“{prev.exercise.note}”</p>}
-      </section> : <p className="sub">Eerste keer dat je deze {picked.id ? 'variant' : 'oefening'} registreert. Volgende keer zie je hier je vorige sets.</p>}
+      </section> : <p className="sub">Eerste keer dat je deze {picked.id ? 'variant' : 'oefening'} registreert. Volgende keer zie je hier je vorige sets.{g && ` Richtlijn: ${guideText(g)}.`}</p>}
+      {tip && <Note tone="good" icon="up"><p>{tip}</p></Note>}
       <section className="card">
-        {e.load === 'body' && <Seg label="Belasting" value={weighted ? 1 : 0} onChange={(v) => pickWeighted(v === 1)} options={[[0, 'Lichaamsgewicht'], [1, 'Extra gewicht']]} />}
+        {e.load === 'body' && <Seg label="Belasting" value={weighted ? 1 : 0} onChange={(v) => pickWeighted(v === 1)} options={[[0, library?.equipment.includes('band') ? 'Zonder kg' : 'Lichaamsgewicht'], [1, library?.equipment.includes('band') ? 'Met kg' : 'Extra gewicht']]} />}
         <div className={`sets ${bw ? 'bw' : ''}`}>
           {sets.length > 0 && <div className="set-head"><span>Set</span>{!bw && <span>{loadLabel(e.load)}</span>}<span>{unit}</span><span /></div>}
           {sets.map((d, i) => {
@@ -292,16 +318,19 @@ function LogForm({ s, e, sessions }: { s: Session; e: SessionExercise; sessions:
               </div>
             )
           })}
+          {same && <button className="btn soft repeat-set" onClick={repeat}><Icon n="repeat" size={20} />{last ? `Zelfde als set ${sets.length}` : 'Zoals vorige keer'}: {fmtSet(same, e)}</button>}
           <button ref={listEnd} className="add-set" onClick={add}><Icon n="plus" />Set toevoegen</button>
           {show && !sets.length && <Err>Voeg minstens één set toe, of sla de oefening over.</Err>}
         </div>
       </section>
-      {prev && cmp && <section className="card"><h3>Vergelijking</h3><ComparisonView c={cmp} e={cur} prev={prev} /></section>}
+      {live && !sets.length && <button className="btn soft" style={{ background: 'var(--surface)' }} onClick={() => setSwap(true)}><Icon n="swap" size={20} />Andere oefening kiezen</button>}
+      {prev && cmp && <section className="card"><h2 className="h3">Vergelijking</h2><ComparisonView c={cmp} e={cur} prev={prev} /></section>}
       <div className="field"><label htmlFor="x-note">Notitie bij deze oefening <small>optioneel</small></label><textarea id="x-note" className="input" value={note} onChange={(ev) => { setNote(ev.target.value); if (live) void updateSession(s.id, (x) => ({ ...x, exercises: x.exercises.map((y) => (y.id === e.id ? { ...y, note: ev.target.value } : y)) })) }} /></div>
       <div className="dock"><div>
         {!sets.length && <button className="btn line big" onClick={skip}>Overslaan</button>}
         <button className="btn cat big" onClick={finish}><Icon n="check" size={26} />{live ? 'Oefening klaar' : 'Wijzigingen bewaren'}</button></div></div>
       {info && <ExerciseInfoById id={e.exerciseId} fallback={e} onClose={() => setInfo(false)} />}
+      {swap && <ExercisePicker all={all} items={s.exercises} own={false} replace={e.name} suggest={library ? alternatives(library, all) : []} onClose={() => setSwap(false)} onDone={async ([x]) => { setSwap(false); await swapInSession(s.id, e.id, x); toast('Oefening vervangen voor deze training') }} />}
     </div>
   )
 }
@@ -332,8 +361,10 @@ export function FinishPage({ id }: { id: string }) {
   useEffect(() => { if (s && !busy) { if (s.endedAt) go(`/historiek/${s.id}`, true); else if (findProblems(s).length) go(`/sessie/${s.id}`, true) } }, [s, busy])
   if (s === undefined) return null
   if (!s) return <Gone />
-  const empty = !setCount(s) && !s.cardio.length
-  const counts = !!plan && nextItem(plan)?.id === s.plan?.itemId
+  const empty = !hasWork(s)
+  const counts = willAdvance(plan, s)
+  const end = s.endedAt ?? endTime(s)
+  const forgot = !s.endedAt && Date.parse(end) < Date.now() - 60000
   const finish = async (outcome: 'completed' | 'aborted') => {
     if (outcome === 'aborted' && !(await confirmDialog({ title: 'Bewaren als afgebroken?', body: `Wat je registreerde, blijft in je historiek.${counts ? ` ${s.title} blijft de volgende training in ${plan!.name}.` : ''}`, ok: 'Bewaren als afgebroken' }))) return
     setBusy(true)
@@ -343,7 +374,8 @@ export function FinishPage({ id }: { id: string }) {
   return (
     <div className="stack" data-cat={s.category} style={{ gap: 16 }}>
       <Top title={`${sessionTitle(s)} afronden`} backTo={`/sessie/${s.id}`} />
-      <SessionSummary s={s} />
+      {forgot && <Note><p>Je laatste registratie was om {fmtTime(end)}. IronPath bewaart dat als einduur.</p></Note>}
+      <SessionSummary s={{ ...s, endedAt: end }} />
       {!s.endedAt && <NotesEditor s={s} />}
       <section className="card"><h2>Afgerond of afgebroken?</h2>
         <p className="sub">{empty ? 'Je registreerde nog geen sets of cardio. Daarom kan je deze training enkel als afgebroken bewaren.' : `Afronden kan ook als je oefeningen oversloeg.${counts ? ` Daarmee schuift ${plan!.name} door, nu ${position(plan!)} van ${plan!.items.length}.` : ''} Moest je stoppen en wil je deze training later overdoen, bewaar ze dan als afgebroken.`}</p>

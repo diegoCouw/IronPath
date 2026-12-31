@@ -1,7 +1,7 @@
 import type { Session } from '../db/types'
-import { backupState } from '../lib/backup'
+import { backupState } from '../lib/backup-info'
 import { doneExercises, durationMs, sessionTitle } from '../lib/session'
-import { showUpdate, useMeasurements, usePlans, usePrograms, useSessions, useSettings, useUpdate } from '../lib/store'
+import { showUpdate, useMeasurements, usePlans, usePrograms, useActiveSession, useLastFinished, useSessionsSince, useSettings, useUpdate } from '../lib/store'
 import { fmtDate, fmtDuration, plural, relDay } from '../lib/util'
 import { WeekBars } from '../ui/Chart'
 import { Barbell } from '../ui/Barbell'
@@ -29,17 +29,18 @@ function weeks(sessions: Session[]) {
 export function Dashboard() {
   const s = useSettings()
   const ms = useMeasurements()
-  const sessions = useSessions()
+  const now = new Date()
+  const start = monday(now)
+  const eightWeeks = new Date(start.getFullYear(), start.getMonth(), start.getDate() - 49)
+  const recent = useSessionsSince(new Date(Math.min(+eightWeeks, +new Date(now.getFullYear(), now.getMonth(), 1))).toISOString())
+  const active = useActiveSession()
+  const last = useLastFinished()
   const programs = usePrograms()
   const plans = usePlans()
   const u = useUpdate()
-  if (!s || !ms || !sessions || !programs || !plans) return null
+  if (!s || !ms || !recent || active === undefined || last === undefined || !programs || !plans) return null
   const m = ms[ms.length - 1]
-  const active = sessions.find((x) => !x.endedAt)
-  const finished = sessions.filter((x) => x.endedAt)
-  const last = finished[0]
-  const completed = finished.filter((x) => x.outcome === 'completed')
-  const now = new Date()
+  const completed = recent.filter((x) => x.outcome === 'completed')
   const month = completed.filter((x) => { const d = new Date(x.startedAt); return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear() }).length
   const b = backupState(s)
   return (
@@ -51,7 +52,7 @@ export function Dashboard() {
         {m ? <BodyStats m={m} all={ms} settings={s} compact /> : <div className="card"><p>Voeg je eerste meting toe om je gewicht, vetmassa en vetvrije massa te volgen.</p></div>}
         <a className="btn soft" style={{ background: 'var(--surface)' }} href="#/metingen/nieuw"><Icon n="plus" size={20} />Meting toevoegen</a></section>
       <section className="card"><div className="between"><h2>Trainingen per week</h2><span className="sub">{month} deze maand</span></div>
-        {completed.length ? <WeekBars data={weeks(completed)} /> : <p className="sub">Na je eerste training zie je hier hoe vaak je traint.</p>}</section>
+        {last ? <WeekBars data={weeks(completed)} /> : <p className="sub">Na je eerste training zie je hier hoe vaak je traint.</p>}</section>
       {last && <a className="card" data-cat={last.category} href={`#/historiek/${last.id}`} style={{ textDecoration: 'none' }}>
         <div className="row"><span className="mark" /><div className="grow"><h2>Laatste training: {sessionTitle(last)}</h2><p className="sub">{last.outcome === 'aborted' && 'Afgebroken, '}{relDay(last.startedAt)}, {fmtDuration(durationMs(last))}, {plural(doneExercises(last).length, 'oefening', 'oefeningen')}</p></div><Icon n="chev" size={18} /></div>
         <Barbell plates={last.exercises.map(plateOf)} height={52} label={`${doneExercises(last).length} van ${last.exercises.length} oefeningen uitgevoerd`} /></a>}

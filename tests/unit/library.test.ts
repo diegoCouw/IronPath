@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { SEED_EXERCISES } from '../src/data/exercises'
-import { toVariants } from '../src/db/migrate'
-import type { Exercise } from '../src/db/types'
-import { filterExercises, NO_FILTER, type LibFilter } from '../src/ui/LibraryFilter'
+import { SEED_EXERCISES } from '../../src/data/exercises'
+import { toVariants } from '../../src/db/migrate'
+import type { Exercise } from '../../src/db/types'
+import { filterExercises, NO_FILTER, type LibFilter } from '../../src/ui/LibraryFilter'
 
 const all: Exercise[] = SEED_EXERCISES.map((s) => ({ ...s, variants: toVariants(s.id, s.variants), art: s.id, image: null, builtin: true, customized: false, deletedAt: null, updatedAt: '' }))
 all.push({ ...all[0], id: 'eigen', name: 'Mijn oefening', builtin: false, equipment: ['band'], muscle: 'Kuiten', secondary: [] }, { ...all[1], id: 'weg', name: 'Verwijderd', deletedAt: '2026-01-01' })

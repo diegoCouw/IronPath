@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { Measurement } from '../src/db/types'
-import { ageOn, bmi, diff, fatMass, leanMass, rateBmi, rateBodyFat, rateWaist, references, sortMeasurements } from '../src/lib/body'
-import { parseNum, signed } from '../src/lib/util'
+import type { Measurement } from '../../src/db/types'
+import { ageOn, bmi, diff, fatMass, leanMass, rateBmi, rateBodyFat, rateWaist, references, sortMeasurements } from '../../src/lib/body'
+import { parseNum, signed } from '../../src/lib/util'
 
 const m = (id: string, date: string, weightKg: number, bodyFatPct: number, waistCm: number | null = null): Measurement => ({ id, date, weightKg, bodyFatPct, waistCm, createdAt: `${date}T08:00:00Z`, updatedAt: `${date}T08:00:00Z` })
 

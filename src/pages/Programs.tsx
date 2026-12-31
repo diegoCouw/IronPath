@@ -1,19 +1,21 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
+import { alternatives, workoutStats } from '../data/coach'
 import { CATEGORY_NAMES } from '../data/meta'
 import { db } from '../db/db'
-import { copyProgram, deleteProgram, resetProgram, saveProgram, setProgramItems, startSession, ValidationError } from '../db/repo'
+import { copyProgram, deleteProgram, resetProgram, saveProgram, setProgramItems, ValidationError } from '../db/repo'
 import type { Category, Exercise, Program, ProgramItem } from '../db/types'
-import { activePlan, nextItem, position } from '../lib/plans'
+import { activePlan, upNext } from '../lib/plans'
 import { back, go } from '../lib/router'
 import { CATEGORY_LABEL } from '../lib/session'
-import { useExercises, useFavorites, usePlans, useSessions } from '../lib/store'
-import { nowIso, plural, relDay, uid } from '../lib/util'
+import { startAndOpen } from '../lib/start'
+import { useActiveSession, useExercises, useLastDone, usePlans } from '../lib/store'
+import { nowIso, num, plural, relDay, uid } from '../lib/util'
 import { ArtThumb } from '../ui/Art'
 import { Err, Note, Top } from '../ui/bits'
-import { confirmDialog, Sheet, toast } from '../ui/feedback'
+import { ExercisePicker } from '../ui/ExercisePicker'
+import { confirmDialog, toast } from '../ui/feedback'
 import { Icon } from '../ui/Icon'
-import { Chunked, FilterBar, filterExercises, NO_FILTER } from '../ui/LibraryFilter'
 import { ExerciseInfo } from './ExerciseInfo'
 
 const useProgram = (id: string) => useLiveQuery(async () => (await db.programs.get(id)) ?? null, [id])
@@ -23,18 +25,19 @@ const variantName = (e: Exercise | undefined, i: ProgramItem) => e?.variants.fin
 /** Training bekijken vóór de start: er wordt niets aangemaakt tot op "Training starten" gedrukt wordt. */
 export function ProgramDetail({ id }: { id: string }) {
   const p = useProgram(id)
-  const sessions = useSessions()
+  const active = useActiveSession()
+  const done = useLastDone([id])
   const exercises = useExercises()
   const plans = usePlans()
   const [info, setInfo] = useState<Exercise | null>(null)
-  if (p === undefined || !sessions || !exercises || !plans) return null
+  if (p === undefined || active === undefined || !done || !exercises || !plans) return null
   if (!p || p.deletedAt) return <><Top title="Training" backTo="/training" /><Note tone="warn">Deze training bestaat niet meer.</Note></>
   const by = new Map(exercises.map((e) => [e.id, e]))
   const items = p.items.filter((i) => by.has(i.exerciseId) && !by.get(i.exerciseId)!.deletedAt)
-  const active = sessions.find((s) => !s.endedAt)
-  const last = sessions.find((s) => s.endedAt && s.programId === p.id)
+  const last = done.get(p.id)
+  const stats = workoutStats(items.map((i) => by.get(i.exerciseId)!))
   const plan = activePlan(plans)
-  const isNext = !!plan && nextItem(plan)?.programId === p.id
+  const next = upNext(plans, [p])
   const inPlans = plans.filter((x) => x.items.some((i) => i.programId === p.id))
   const remove = async () => {
     if (!(await confirmDialog({ title: `${p.name} verwijderen?`, body: `${inPlans.length ? `De training verdwijnt ook uit ${inPlans.map((x) => x.name).join(', ')}. ` : ''}Trainingen die je al deed, blijven in je historiek.`, ok: 'Verwijderen', danger: true }))) return
@@ -53,16 +56,19 @@ export function ProgramDetail({ id }: { id: string }) {
     <div className="stack" data-cat={p.category} style={{ gap: 16 }}>
       <Top title={p.name} backTo={parentOf(p)}><a className="icon-btn on-bg" aria-label="Training bewerken" href={`#/schema/${encodeURIComponent(p.id)}/bewerken`}><Icon n="edit" size={22} /></a></Top>
       <p className="sub">{p.description && `${p.description}${/[.!?]$/.test(p.description) ? '' : '.'} `}{CATEGORY_LABEL[p.category]}, {plural(items.length, 'oefening', 'oefeningen')}. {last ? `Laatst gedaan: ${relDay(last.startedAt)}.` : 'Nog niet gedaan.'}</p>
-      {isNext ? <Note tone="good"><p>Aan de beurt in {plan!.name}, {position(plan!)} van {plan!.items.length}.</p></Note> : plan && <p className="sub">Deze training is nu niet aan de beurt in {plan.name}. Je kan ze gerust doen: je positie in de reeks verandert niet.</p>}
+      {next ? <Note tone="good"><p>Aan de beurt in {next.plan.name}, {next.position} van {next.total}.</p></Note> : plan && <p className="sub">Deze training is nu niet aan de beurt in {plan.name}. Je kan ze gerust doen: je positie in de reeks verandert niet.</p>}
       <div className="card flush list">{items.map((i) => { const e = by.get(i.exerciseId)!; const v = variantName(e, i); return (
-        <button key={i.id} className="item" onClick={() => setInfo(e)} aria-label={`Info over ${e.name}`}>
+        <button key={i.id} className="item" onClick={() => setInfo(e)}><span className="vh">Info over</span>
           <span className="thumb" style={{ width: 92, height: 68 }}><ArtThumb art={e.art} id={e.id} /></span>
           <span className="grow"><strong>{e.name}</strong><span className="sub">{e.muscle}{v && `, ${v.toLowerCase()}`}</span></span><Icon n="info" className="chev" /></button>) })}</div>
+      {items.length > 0 && <details className="card"><summary>Ongeveer {stats.minutes[0]} tot {stats.minutes[1]} minuten</summary>
+        <p className="sub">Gerekend met 3 sets per oefening, {stats.sets} sets in totaal. Een oefening telt voor de helft mee bij de spieren die ze ondersteunt.</p>
+        <table><tbody>{stats.muscles.map(([m, n]) => <tr key={m}><td>{m}</td><td className="r">{num(n)} {n === 1 ? 'set' : 'sets'}</td></tr>)}</tbody></table></details>}
       {!items.length && <Note tone="warn">Deze training is leeg. Voeg eerst oefeningen toe.</Note>}
       {active && <Note tone="warn"><p>{active.title} is nog bezig. Rond die training eerst af of gooi ze weg.</p><a className="btn small" href={`#/sessie/${active.id}`}>Naar {active.title}</a></Note>}
       <div className="btns"><button className="btn soft" style={{ background: 'var(--surface)' }} onClick={copy}><Icon n="copy" size={20} />Kopie maken</button>
         {p.kind === 'custom' && <button className="btn danger" onClick={remove}><Icon n="trash" size={20} />Verwijderen</button>}</div>
-      <div className="dock"><div><button className="btn cat big" disabled={!items.length || !!active} onClick={async () => { const s = await startSession(p.id); go(`/sessie/${s.id}`) }}><Icon n="play" size={22} />Training starten</button></div></div>
+      <div className="dock"><div><button className="btn cat big" disabled={!items.length || !!active} onClick={() => startAndOpen(p.id)}><Icon n="play" size={22} />Training starten</button></div></div>
       {info && <ExerciseInfo e={info} onClose={() => setInfo(null)} />}
     </div>
   )
@@ -108,7 +114,7 @@ function StandardForm({ p, all }: { p: Program; all: Exercise[] }) {
       <ItemList items={p.items} by={by} onChange={(n) => void setProgramItems(p.id, n)} onReplace={setPick} />
       <button className="btn" onClick={() => setPick('add')}><Icon n="plus" size={20} />Oefeningen toevoegen</button>
       <button className="btn line" onClick={async () => { if (await confirmDialog({ title: 'Standaardschema terugzetten?', body: `${p.name} krijgt opnieuw de oefeningen die IronPath voorstelde.`, ok: 'Terugzetten' })) { await resetProgram(p.id); toast('Standaardschema teruggezet') } }}>Standaardschema terugzetten</button>
-      {pick && <ExercisePicker all={all} items={p.items} replace={pick === 'add' ? undefined : by.get(pick.exerciseId)?.name} onClose={() => setPick(null)}
+      {pick && <ExercisePicker all={all} items={p.items} replace={pick === 'add' ? undefined : by.get(pick.exerciseId)?.name} suggest={pick !== 'add' && by.has(pick.exerciseId) ? alternatives(by.get(pick.exerciseId)!, all) : []} onClose={() => setPick(null)}
         onDone={(ids) => { void setProgramItems(p.id, pick === 'add' ? [...p.items, ...ids.map(toItem)] : p.items.map((x) => (x.id === pick.id ? toItem(ids[0]) : x))); toast(pick === 'add' ? 'Toegevoegd' : 'Oefening vervangen'); setPick(null) }} />}
     </div>
   )
@@ -149,30 +155,8 @@ function WorkoutForm({ init, all, fresh = false }: { init: Program; all: Exercis
       <button className="btn soft" style={{ background: 'var(--surface)' }} onClick={() => setPick('add')}><Icon n="plus" size={20} />Oefeningen toevoegen</button>
       <Err>{err}</Err>
       <div className="dock"><div><button className="btn cat big" onClick={save}>Training bewaren</button></div></div>
-      {pick && <ExercisePicker all={all} items={p.items} replace={pick === 'add' ? undefined : by.get(pick.exerciseId)?.name} onClose={() => setPick(null)}
+      {pick && <ExercisePicker all={all} items={p.items} replace={pick === 'add' ? undefined : by.get(pick.exerciseId)?.name} suggest={pick !== 'add' && by.has(pick.exerciseId) ? alternatives(by.get(pick.exerciseId)!, all) : []} onClose={() => setPick(null)}
         onDone={(ids) => { upd({ items: pick === 'add' ? [...p.items, ...ids.map(toItem)] : p.items.map((x) => (x.id === pick.id ? toItem(ids[0]) : x)) }); setPick(null) }} />}
     </div>
-  )
-}
-
-/** De centrale bibliotheek als keuzevenster. Meermaals tikken voegt dezelfde oefening meermaals toe. */
-function ExercisePicker({ all, items, replace, onDone, onClose }: { all: Exercise[]; items: ProgramItem[]; replace?: string; onDone: (ids: string[]) => void; onClose: () => void }) {
-  const favorites = useFavorites()
-  const [f, setF] = useState(NO_FILTER)
-  const [ids, setIds] = useState<string[]>([])
-  const list = filterExercises(all, f, favorites ?? new Set())
-  return (
-    <Sheet title={replace ? `${replace} vervangen` : 'Oefeningen toevoegen'} onClose={onClose}>
-      <FilterBar f={f} set={setF} total={list.length} />
-      <div className="tiles"><Chunked key={JSON.stringify(f)} items={list} start={18}>{(e) => {
-        const n = ids.filter((x) => x === e.id).length
-        const has = items.filter((x) => x.exerciseId === e.id).length
-        return <button key={e.id} type="button" className={`tile lib-tile ${n ? 'on' : ''}`} style={{ border: 0, padding: '0 0 10px', textAlign: 'left' }} aria-label={`${e.name}, ${e.muscle}${n ? `, ${n} keer gekozen` : ''}`} onClick={() => (replace ? onDone([e.id]) : setIds([...ids, e.id]))}>
-          <span className="pic"><ArtThumb art={e.art} id={e.id} crop /></span>{n > 0 && <span className="count">{n > 1 ? `${n} ×` : <Icon n="check" size={20} />}</span>}<span className="name">{e.name}</span><span className="state">{e.muscle}{has > 0 && ', zit er al in'}</span></button>
-      }}</Chunked></div>
-      {!list.length && <p className="sub">Geen oefeningen gevonden.</p>}
-      <button className="btn line" onClick={() => { onClose(); go('/oefeningen/nieuw/bewerken') }}><Icon n="plus" size={20} />Eigen oefening maken</button>
-      {!replace && <div className="sheet-foot btns">{ids.length > 0 && <button className="btn soft" onClick={() => setIds(ids.slice(0, -1))}>Laatste ongedaan</button>}<button className="btn" disabled={!ids.length} onClick={() => onDone(ids)}>{ids.length ? `${plural(ids.length, 'oefening', 'oefeningen')} toevoegen` : 'Tik op oefeningen'}</button></div>}
-    </Sheet>
   )
 }

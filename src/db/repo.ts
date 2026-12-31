@@ -1,10 +1,10 @@
 import { SEED_CHECKLIST, CUSTOM_GROUP } from '../data/checklist'
 import { SEED_EXERCISES, SEED_PROGRAMS, SEED_VERSION } from '../data/exercises'
-import { activate, activePlan, advance, nextItem, withItems } from '../lib/plans'
-import { buildSession, finishSession } from '../lib/session'
+import { activate, advance, repairPlans, upNext, withItems } from '../lib/plans'
+import { buildSession, endTime, finishSession, hasWork, snapshot } from '../lib/session'
 import { nowIso, uid } from '../lib/util'
 import { db } from './db'
-import { seedPlans, toVariants } from './migrate'
+import { refreshSeedPlans, seedPlans, toVariants } from './migrate'
 import type { ChecklistItem, Exercise, Plan, Program, ProgramItem, Session, Settings } from './types'
 import { CATEGORY_NAMES } from '../data/meta'
 
@@ -27,34 +27,52 @@ const seedProgram = (p: (typeof SEED_PROGRAMS)[number]): Program => ({
  * Raakt nooit iets aan wat de gebruiker zelf wijzigde of verwijderde.
  */
 export async function ensureSeed(force = false) {
-  await db.transaction('rw', [db.settings, db.exercises, db.programs, db.checklist, db.meta, db.measurements, db.sessions, db.plans], async () => {
-    if (!(await db.settings.get('settings'))) await db.settings.add(DEFAULT_SETTINGS)
-    // Al in gebruik van voor dit veld bestond: neem de oudste registratie, anders vandaag
-    const cur = (await db.settings.get('settings'))!
-    if (cur.setupDone && !cur.firstUseAt) {
-      const dates = [...(await db.measurements.toArray()).map((m) => m.createdAt), ...(await db.sessions.toArray()).map((s) => s.startedAt)].sort()
-      await db.settings.update('settings', { firstUseAt: dates[0] ?? nowIso() })
-    }
-    if (!(await db.meta.get('plansSeeded'))) {
-      for (const p of seedPlans()) if (!(await db.plans.get(p.id))) await db.plans.add(p)
-      await db.meta.put({ key: 'plansSeeded', value: true })
-    }
-    const v = (await db.meta.get('seedVersion'))?.value
-    if (v === SEED_VERSION && !force) return
-    const have = new Map((await db.exercises.toArray()).map((e) => [e.id, e]))
-    const put: Exercise[] = []
-    for (const s of SEED_EXERCISES) {
-      const cur = have.get(s.id)
-      const fresh = seedExercise(s)
-      if (!cur) put.push(fresh)
-      else if (cur.builtin && !cur.customized) put.push({ ...fresh, deletedAt: cur.deletedAt, updatedAt: cur.updatedAt })
-    }
-    if (put.length) await db.exercises.bulkPut(put)
-    for (const p of SEED_PROGRAMS) if (!(await db.programs.get(p.id))) await db.programs.add(seedProgram(p))
-    for (const [i, c] of SEED_CHECKLIST.entries())
-      if (!(await db.checklist.get(c.id))) await db.checklist.add({ ...c, builtin: true, order: i, deletedAt: null, updatedAt: EPOCH })
-    await db.meta.put({ key: 'seedVersion', value: SEED_VERSION })
-  })
+  await db.transaction('rw', [db.settings, db.exercises, db.programs, db.checklist, db.meta, db.measurements, db.sessions, db.plans], () => seed(force))
+}
+async function seed(force: boolean) {
+  if (!(await db.settings.get('settings'))) await db.settings.add(DEFAULT_SETTINGS)
+  // Al in gebruik van voor dit veld bestond: neem de oudste registratie, anders vandaag
+  const cur = (await db.settings.get('settings'))!
+  if (cur.setupDone && !cur.firstUseAt) {
+    const dates = [...(await db.measurements.toArray()).map((m) => m.createdAt), ...(await db.sessions.toArray()).map((s) => s.startedAt)].sort()
+    await db.settings.update('settings', { firstUseAt: dates[0] ?? nowIso() })
+  }
+  if (!(await db.meta.get('plansSeeded'))) {
+    for (const p of seedPlans()) if (!(await db.plans.get(p.id))) await db.plans.add(p)
+    await db.meta.put({ key: 'plansSeeded', value: true })
+  }
+  const v = (await db.meta.get('seedVersion'))?.value
+  if (v === SEED_VERSION && !force) { await tidyPlans(); return }
+  const have = new Map((await db.exercises.toArray()).map((e) => [e.id, e]))
+  const put: Exercise[] = []
+  for (const s of SEED_EXERCISES) {
+    const cur = have.get(s.id)
+    const fresh = seedExercise(s)
+    if (!cur) put.push(fresh)
+    else if (cur.builtin && !cur.customized) put.push({ ...fresh, deletedAt: cur.deletedAt, updatedAt: cur.updatedAt })
+  }
+  if (put.length) await db.exercises.bulkPut(put)
+  // Een standaardtraining die je zelf aanpaste (updatedAt gewijzigd) blijft zoals jij ze maakte
+  for (const p of SEED_PROGRAMS) {
+    const cur = await db.programs.get(p.id)
+    if (!cur || (cur.updatedAt === EPOCH && !cur.deletedAt)) await db.programs.put(seedProgram(p))
+  }
+  for (const [i, c] of SEED_CHECKLIST.entries())
+    if (!(await db.checklist.get(c.id))) await db.checklist.add({ ...c, builtin: true, order: i, deletedAt: null, updatedAt: EPOCH })
+  await db.meta.put({ key: 'seedVersion', value: SEED_VERSION })
+  await tidyPlans()
+}
+const PPL_ORDER = 'pplOrder'
+/** Houdt reeksen kloppend; enkel binnen een schrijftransactie met plans, programs en meta. */
+async function tidyPlans() {
+  const plans = await db.plans.toArray()
+  // Eenmalig, en nooit tijdens een lopende training
+  const reorder = !(await db.meta.get(PPL_ORDER)) && !(await getActive())
+  const fresh = refreshSeedPlans(plans, reorder)
+  if (fresh.some((p) => p.items !== plans.find((x) => x.id === p.id)?.items)) await db.meta.put({ key: PPL_ORDER, value: true })
+  if (fresh.length) await db.plans.bulkPut(fresh)
+  const fixed = repairPlans(fresh.length ? await db.plans.toArray() : plans, await db.programs.toArray())
+  if (fixed.length) await db.plans.bulkPut(fixed)
 }
 
 /* ---------- instellingen ---------- */
@@ -73,19 +91,20 @@ export async function saveSettings(patch: Partial<Omit<Settings, 'key'>>) {
 }
 
 /* ---------- sessies ---------- */
-export const getActive = async (): Promise<Session | undefined> => (await db.sessions.toArray()).find((s) => !s.endedAt)
+/** De lopende training. Zoekt van nieuw naar oud en stopt bij de eerste treffer, zodat een lange historiek niet telkens gelezen wordt. */
+export const getActive = (): Promise<Session | undefined> => db.sessions.orderBy('startedAt').reverse().filter((s) => !s.endedAt).first()
 
 export async function startSession(programId: string): Promise<Session> {
   return db.transaction('rw', db.sessions, db.programs, db.exercises, db.plans, async () => {
     const active = await getActive()
     if (active) return active
     const p = await db.programs.get(programId)
-    if (!p) throw new Error('Schema niet gevonden')
+    if (!p || p.deletedAt) throw new ValidationError('Deze training bestaat niet meer.')
     const s = buildSession(p, new Map((await db.exercises.toArray()).map((e) => [e.id, e])))
+    if (!s.exercises.length) throw new ValidationError(`${p.name} bevat geen oefeningen meer. Voeg er eerst toe.`)
     // Is dit de training die nu aan de beurt is in de actieve reeks? Dan telt ze mee, hoe ze ook gestart werd.
-    const plan = activePlan(await db.plans.toArray())
-    const item = plan && nextItem(plan)
-    if (item?.programId === p.id) s.plan = { planId: plan!.id, itemId: item.id }
+    const next = upNext(await db.plans.toArray(), [p])
+    if (next) s.plan = { planId: next.plan.id, itemId: next.item.id }
     await db.sessions.add(s)
     return s
   })
@@ -96,11 +115,13 @@ export async function closeSession(id: string, outcome: 'completed' | 'aborted')
   await db.transaction('rw', db.sessions, db.plans, async () => {
     const s = await db.sessions.get(id)
     if (!s || s.endedAt) return
-    const done = finishSession(s, nowIso(), outcome)
+    if (outcome === 'completed' && !hasWork(s)) throw new ValidationError('Registreer eerst minstens één set of cardio.')
+    const done = finishSession(s, endTime(s), outcome)
     await db.sessions.put(done)
     if (outcome !== 'completed' || !s.plan) return
     const plan = await db.plans.get(s.plan.planId)
-    if (plan) await db.plans.put(advance(plan, done))
+    const moved = plan && advance(plan, done)
+    if (moved && moved !== plan) await db.plans.put(moved)
   })
 }
 /** Uit de historiek verwijderen. De positie in een reeks verandert niet, het aantal afgewerkte sessies wel. */
@@ -117,6 +138,22 @@ export async function updateSession(id: string, fn: (s: Session) => Session) {
   await db.transaction('rw', db.sessions, async () => {
     const s = await db.sessions.get(id)
     if (s) await db.sessions.put({ ...fn(s), updatedAt: nowIso() })
+  })
+}
+
+/** Oefening toevoegen aan de lopende training. Het schema zelf verandert niet. */
+export async function addToSession(id: string, exerciseIds: string[]) {
+  await db.transaction('rw', db.sessions, db.exercises, async () => {
+    const add = (await db.exercises.bulkGet(exerciseIds)).map((e) => snapshot(e)).filter((e) => e !== null)
+    await updateSession(id, (s) => (s.endedAt ? s : { ...s, exercises: [...s.exercises, ...add] }))
+  })
+}
+/** Andere oefening doen in de lopende training, bv. omdat een toestel bezet is of een beweging niet goed voelt. */
+export async function swapInSession(id: string, itemId: string, exerciseId: string) {
+  await db.transaction('rw', db.sessions, db.exercises, async () => {
+    const e = snapshot(await db.exercises.get(exerciseId))
+    if (!e) return
+    await updateSession(id, (s) => (s.endedAt ? s : { ...s, exercises: s.exercises.map((x) => (x.id === itemId && !x.sets.length ? { ...e, id: x.id } : x)) }))
   })
 }
 
@@ -185,7 +222,9 @@ export async function savePlan(p: Plan) {
   const name = cleanName(p.name)
   if (!name) throw new ValidationError('Geef je reeks een naam.')
   if (!p.items.length) throw new ValidationError('Voeg minstens één training toe.')
-  await db.transaction('rw', db.plans, async () => {
+  await db.transaction('rw', db.plans, db.meta, async () => {
+    // Zelf bewerkt: dan blijft IronPath van de volgorde af
+    if (p.id === 'reeks-ppl') await db.meta.put({ key: PPL_ORDER, value: true })
     // Voortgang komt altijd uit de database: tijdens het bewerken kan er een training afgerond zijn.
     const cur = (await db.plans.get(p.id)) ?? { ...p, items: [], cursor: null }
     await db.plans.put({ ...withItems(cur, p.items), name, description: p.description.trim(), updatedAt: nowIso() })

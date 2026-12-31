@@ -1,4 +1,4 @@
-import { APP_VERSION } from './version'
+import { APP_BUILT_AT, APP_VERSION } from './version'
 
 export interface Release { version: string; date: string; changes: string[] }
 export interface VersionManifest { version: string; builtAt: string; changelog: Release[] }
@@ -19,6 +19,16 @@ const isManifest = (m: unknown): m is VersionManifest => {
   return !!x && typeof x.version === 'string' && /^\d+\.\d+\.\d+/.test(x.version) && Array.isArray(x.changelog)
 }
 
+/**
+ * Enkel een echt nieuwere publicatie is een update. Zo stelt de app nooit een oudere versie voor als een server
+ * of tussenstation nog even een vorig version.json teruggeeft.
+ */
+export function isNewer(m: VersionManifest, current = APP_VERSION, builtAt = APP_BUILT_AT): boolean {
+  if (m.version === current) return false
+  const d = cmpVersion(m.version, current)
+  return d ? d > 0 : !(Date.parse(m.builtAt) <= Date.parse(builtAt))
+}
+
 export type CheckResult = { state: 'offline' } | { state: 'error' } | { state: 'current' } | { state: 'available'; manifest: VersionManifest }
 
 /** Klein publiek bestand, met unieke querystring en no-store zodat geen enkele cache een oude versie teruggeeft. */
@@ -32,7 +42,7 @@ export async function checkForUpdate(current = APP_VERSION): Promise<CheckResult
     if (!r.ok) return { state: 'error' }
     const m: unknown = await r.json()
     if (!isManifest(m)) return { state: 'error' }
-    return m.version === current ? { state: 'current' } : { state: 'available', manifest: m }
+    return isNewer(m, current) ? { state: 'available', manifest: m } : { state: 'current' }
   } catch {
     return { state: 'offline' }
   }

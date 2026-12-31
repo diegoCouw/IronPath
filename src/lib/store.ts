@@ -2,6 +2,9 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useSyncExternalStore } from 'react'
 import { db } from '../db/db'
 import type { Program, Settings } from '../db/types'
+import { getActive } from '../db/repo'
+import { useEffect, useState } from 'react'
+import type { Session } from '../db/types'
 import { sortMeasurements } from './body'
 import { checkForUpdate, type VersionManifest } from './update'
 
@@ -9,6 +12,28 @@ export const useSettings = () => useLiveQuery(() => db.settings.get('settings'))
 export const useMeasurements = () => useLiveQuery(async () => sortMeasurements(await db.measurements.toArray()))
 /** Nieuwste eerst */
 export const useSessions = () => useLiveQuery(async () => (await db.sessions.orderBy('startedAt').reverse().toArray()))
+/** undefined = nog aan het laden, null = er loopt geen training */
+export const useActiveSession = () => useLiveQuery(async () => (await getActive()) ?? null)
+/** Trainingen sinds een datum, nieuwste eerst; leest niet de hele historiek. */
+export const useSessionsSince = (iso: string) => useLiveQuery(() => db.sessions.where('startedAt').aboveOrEqual(iso).reverse().sortBy('startedAt'), [iso])
+export const useLastFinished = () => useLiveQuery(async () => (await db.sessions.orderBy('startedAt').reverse().filter((s) => !!s.endedAt).first()) ?? null)
+/** Wanneer elke training het laatst gedaan werd */
+export const useLastDone = (programIds: string[]) => useLiveQuery(async () => {
+  const out = new Map<string, Session>()
+  await db.sessions.where('programId').anyOf(programIds).each((s) => { if (s.endedAt && s.startedAt > (out.get(s.programId)?.startedAt ?? '')) out.set(s.programId, s) })
+  return out
+}, [programIds.join()])
+/** Afgeronde trainingen met deze oefening, één keer gelezen: tijdens het registreren verandert de historiek niet. */
+export function usePastWith(exerciseId: string | undefined) {
+  const [r, setR] = useState<{ id: string; list: Session[] }>()
+  useEffect(() => {
+    if (!exerciseId) return
+    let live = true
+    void db.sessions.filter((s) => !!s.endedAt && s.exercises.some((e) => e.exerciseId === exerciseId)).toArray().then((list) => { if (live) setR({ id: exerciseId, list }) })
+    return () => { live = false }
+  }, [exerciseId])
+  return r && r.id === exerciseId ? r.list : undefined
+}
 export const useExercises = () => useLiveQuery(async () => (await db.exercises.toArray()).sort((a, b) => a.name.localeCompare(b.name, 'nl')))
 const programOrder = (p: Program) => `${p.kind === 'standard' ? 0 : 1}${['push', 'pull', 'legs', 'fullbody', 'cali', 'mix'].indexOf(p.category)}${p.day ?? ''}${p.kind === 'custom' ? p.createdAt : ''}`
 /** Alle schema's die nog bestaan: eerst de standaard, dan de eigen trainingen */

@@ -46,7 +46,7 @@ export function PlanDetail({ id }: { id: string }) {
             <li key={i.id} data-cat={w?.category} className={now ? 'now' : k < at ? 'past' : ''} aria-current={now ? 'step' : undefined}><span className="nr">{k < at ? <Icon n="check" size={18} /> : k + 1}</span>
               <span className="grow" style={{ flex: 1, minWidth: 0 }}><strong>{w?.name ?? 'Verwijderde training'}</strong><br /><span className="sub">{now ? 'Volgende training' : k < at ? 'Klaar in deze ronde' : w ? CATEGORY_LABEL[w.category] : ''}</span></span>
               {now ? w && <a className="btn cat small" href={`#/schema/${encodeURIComponent(w.id)}`}>Openen</a>
-                : <button className="btn soft small" aria-label={`Verdergaan bij ${w?.name}, plaats ${k + 1}`} onClick={async () => { await changePlan(p.id, (x) => ({ ...x, cursor: i.id })); toast(`Volgende training: ${w?.name}`) }}>Hierheen</button>}</li>
+                : <button className="btn soft small" aria-label={`Hierheen: ${w?.name}, plaats ${k + 1}`} onClick={async () => { await changePlan(p.id, (x) => ({ ...x, cursor: i.id })); toast(`Volgende training: ${w?.name}`) }}>Hierheen</button>}</li>
           )
         })}</ol></section>
       <div className="btns">

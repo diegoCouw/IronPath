@@ -6,7 +6,7 @@ type Opt = { l?: 'perHand' | 'body'; s?: true; v?: string }
 const x = (head: string, meta: string, about: string, steps: string, tips: string, caution: string, mistakes: string, easier: string, harder: string, o: Opt = {}): SeedExercise & { meta: string } => {
   const [id, name, muscle, secondary] = head.split(' | ')
   const list = (s: string) => s.split('|')
-  return { id, name, muscle, secondary: secondary ? secondary.split(', ') : [], description: about, steps: list(steps), tips: list(tips), cautions: list(caution), mistakes: list(mistakes), easier, harder, variants: o.v ? list(o.v) : [], load: o.l ?? 'total', unit: o.s ? 'seconds' : 'reps', meta }
+  return { id, name, muscle, secondary: secondary ? secondary.split(', ') : [], description: about, steps: list(steps), tips: list(tips), cautions: list(caution), mistakes: list(mistakes), easier, harder, variants: o.v ? list(o.v) : [], load: o.l ?? (meta.split(';')[1] === 'bd' ? 'body' : 'total') /* een band heeft geen kg: gewicht is dan optioneel */, unit: o.s ? 'seconds' : 'reps', meta }
 }
 const H: Opt = { l: 'perHand' }
 const B: Opt = { l: 'body' }

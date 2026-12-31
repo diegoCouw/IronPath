@@ -4,8 +4,8 @@ import type { Tone } from '../data/references'
 import { parseNum } from '../lib/util'
 import { Icon } from './Icon'
 
-export function Top({ title, backTo, children }: { title: string; backTo?: string; children?: ReactNode }) {
-  return <header className="top">{backTo !== undefined && <button className="icon-btn on-bg" aria-label="Terug" onClick={() => back(backTo)}><Icon n="back" /></button>}<h1>{title}</h1>{children}</header>
+export function Top({ title, backTo, onBack, children }: { title: string; backTo?: string; /** in plaats van meteen terug te gaan */ onBack?: () => void; children?: ReactNode }) {
+  return <header className="top">{backTo !== undefined && <button className="icon-btn on-bg" aria-label="Terug" onClick={onBack ?? (() => back(backTo))}><Icon n="back" /></button>}<h1>{title}</h1>{children}</header>
 }
 
 export function Note({ tone, icon, children }: { tone?: 'warn' | 'bad' | 'good'; icon?: string; children: ReactNode }) {

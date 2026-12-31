@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { lazy, Suspense, useRef, useState } from 'react'
 import { saveSettings, cleanName } from '../db/repo'
 import type { Settings } from '../db/types'
 import { nowIso, parseNum, localDate } from '../lib/util'
@@ -6,8 +6,9 @@ import { Err, NumInput, Seg } from '../ui/bits'
 import { toast } from '../ui/feedback'
 import { Icon } from '../ui/Icon'
 import { Logo } from '../ui/Logo'
-import { ImportSheet } from './Import'
 import { checkBirth, checkHeight } from './profile'
+
+const ImportSheet = lazy(() => import('./Import').then((m) => ({ default: m.ImportSheet })))
 
 export function Wizard({ settings }: { settings: Settings }) {
   const [name, setName] = useState(settings.username)
@@ -24,7 +25,6 @@ export function Wizard({ settings }: { settings: Settings }) {
     setErrs(e)
     if (Object.values(e).some(Boolean)) return
     await saveSettings({ username: name, birthDate: birth || null, heightCm: parseNum(height), refSex: sex, setupDone: true, firstUseAt: nowIso() })
-    navigator.storage?.persist?.().catch(() => {})
     toast('Klaar, je kan beginnen')
   }
   return (
@@ -46,7 +46,7 @@ export function Wizard({ settings }: { settings: Settings }) {
       </form>
       <button className="btn line" onClick={() => pick.current?.click()}><Icon n="upload" size={20} />Ik heb al een back-up</button>
       <input ref={pick} type="file" accept=".json,application/json" hidden onChange={(e) => { setFile(e.target.files?.[0] ?? null); e.target.value = '' }} />
-      {file && <ImportSheet file={file} fresh onClose={() => setFile(null)} />}
+      {file && <Suspense><ImportSheet file={file} fresh onClose={() => setFile(null)} /></Suspense>}
     </main>
   )
 }

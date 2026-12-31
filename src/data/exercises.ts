@@ -27,7 +27,7 @@ const BODY: Extra = { load: 'body' }
 const HAND: Extra = { load: 'perHand' }
 
 /** Verhoog dit nummer als teksten wijzigen: niet-aangepaste standaardoefeningen worden dan ververst. */
-export const SEED_VERSION = 2
+export const SEED_VERSION = 3
 
 export const MUSCLES = ['Borst', 'Schouders', 'Triceps', 'Rug', 'Biceps', 'Trapezius', 'Quadriceps', 'Hamstrings', 'Billen', 'Heupen', 'Kuiten', 'Core', 'Onderrug', 'Onderarmen', 'Functioneel'] as const
 
@@ -61,7 +61,7 @@ const BASE: SeedExercise[] = [
   e('overhead-press', 'Barbell overhead press', 'Schouders', ['Triceps', 'Trapezius'],
     'Druk de stang staand vanaf je sleutelbeen recht boven je hoofd en laat ze gecontroleerd zakken.',
     ['Span je billen en buik aan', 'Breng je hoofd onder de stang zodra ze voorbij is', 'Handen net buiten schouderbreedte'],
-    ['Leun niet achterover om het gewicht omhoog te krijgen']),
+    ['Leun niet achterover om het gewicht omhoog te krijgen', 'Knelt je schouder bovenaan, druk dan met dumbbells of op een toestel']),
   e('incline-barbell-press', 'Incline barbell press', 'Borst', ['Schouders', 'Triceps'],
     'Lig op een schuine bank, laat de stang tot net onder je sleutelbeen zakken en druk ze omhoog.',
     ['Schouderbladen samen en in de bank gedrukt', 'Voeten stevig op de grond', 'Druk recht omhoog, niet naar voren'],
@@ -69,7 +69,7 @@ const BASE: SeedExercise[] = [
   e('dips', 'Dips', 'Borst', ['Triceps', 'Schouders'],
     'Laat je lichaam tussen de stangen zakken tot je bovenarmen ongeveer horizontaal zijn en duw jezelf omhoog.',
     ['Leun licht naar voren voor meer borst', 'Houd je schouders laag', 'Gebruik een assistentietoestel als je er nog geen 6 haalt'],
-    ['Ga niet dieper dan je schouders pijnvrij toelaten'], { load: 'body' }),
+    ['Ga niet dieper dan je schouders pijnvrij toelaten', 'Voel je je borstbeen of schouder, kies dan een push-up of machine chest press'], { load: 'body' }),
   e('cable-lateral-raise', 'Cable lateral raise (één arm)', 'Schouders', [],
     'Sta zijwaarts naast de lage katrol en hef je buitenste arm zijwaarts tot schouderhoogte.',
     ['De kabel loopt voor je lichaam langs', 'Werk beide kanten even lang', 'Houd constante spanning op de kabel'],
@@ -106,7 +106,7 @@ const BASE: SeedExercise[] = [
   e('skullcrusher', 'Skullcrusher met EZ-bar', 'Triceps', [],
     'Lig op de bank, laat de stang naar je voorhoofd zakken door enkel je ellebogen te buigen en strek weer uit.',
     ['Bovenarmen licht naar achter gekanteld', 'Ellebogen wijzen naar het plafond', 'Laat traag en gecontroleerd zakken'],
-    ['Werk niet tot falen zonder spotter']),
+    ['Werk niet tot falen zonder spotter', 'Voel je je ellebogen, kies dan een triceps pushdown']),
 
   // Pull A – breedte
   e('pull-up', 'Pull-up', 'Rug', ['Biceps'],
@@ -345,7 +345,7 @@ export const SEED_PROGRAMS: SeedProgram[] = [
   { id: 'pull-C', category: 'pull', day: 'C', focus: 'Bovenrug en biceps', exerciseIds: ['t-bar-row', 'close-pulldown', 'reverse-pec-deck', 'incline-curl', 'preacher-curl', 'shrug'] },
   { id: 'legs-A', category: 'legs', day: 'A', focus: 'Quadriceps', exerciseIds: ['squat', 'leg-press', 'leg-extension', 'lying-leg-curl', 'standing-calf-raise', 'plank'] },
   { id: 'legs-B', category: 'legs', day: 'B', focus: 'Hamstrings en billen', exerciseIds: ['romanian-deadlift', 'hip-thrust', 'seated-leg-curl', 'hip-abduction', 'seated-calf-raise', 'ab-wheel'] },
-  { id: 'legs-C', category: 'legs', day: 'C', focus: 'Eén been en afwerking', exerciseIds: ['hack-squat', 'bulgarian-split-squat', 'back-extension', 'hip-adduction', 'leg-press-calf', 'dead-bug'] },
+  { id: 'legs-C', category: 'legs', day: 'C', focus: 'Eén been en afwerking', exerciseIds: ['hack-squat', 'bulgarian-split-squat', 'standing-leg-curl', 'hip-adduction', 'leg-press-calf', 'dead-bug'] },
   { id: 'fullbody-A', category: 'fullbody', day: 'A', focus: 'Squat en bench press', exerciseIds: ['squat', 'bench-press', 'cable-row', 'lying-leg-curl', 'lateral-raise', 'barbell-curl', 'triceps-pushdown', 'cable-crunch'] },
   { id: 'fullbody-B', category: 'fullbody', day: 'B', focus: 'Deadlift en rug', exerciseIds: ['deadlift', 'incline-db-press', 'lat-pulldown', 'leg-press', 'face-pull', 'hammer-curl', 'standing-calf-raise', 'hanging-leg-raise'] },
   { id: 'fullbody-C', category: 'fullbody', day: 'C', focus: 'Hip thrust en schouders', exerciseIds: ['hip-thrust', 'db-bench-press', 'one-arm-row', 'db-walking-lunge', 'db-shoulder-press', 'seated-leg-curl', 'overhead-triceps', 'seated-calf-raise'] },

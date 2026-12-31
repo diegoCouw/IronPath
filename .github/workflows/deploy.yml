@@ -1,4 +1,13 @@
-name: Bouwen, testen en publiceren
+# Elke wijziging gaat door dezelfde controles. Enkel op main, en enkel als alles slaagt, wordt er gepubliceerd.
+#
+#   kwaliteit ─┐
+#   tests ─────┤
+#   build ─────┼─> poort ─> publiceren ─> online-controle
+#   schermtests┤   (één verplichte status, ook bruikbaar als vereiste check bij pull requests)
+#   beveiliging┘
+#
+# De schermtests draaien op exact dezelfde bestanden die daarna online gaan: er wordt maar één keer gebouwd.
+name: Controleren en publiceren
 
 on:
   push:
@@ -9,46 +18,147 @@ on:
 permissions:
   contents: read
 
-# Nooit twee publicaties door elkaar; een lopende publicatie wordt afgewerkt
+# Nooit twee publicaties door elkaar; een lopende publicatie wordt afgewerkt. Bij een pull request telt enkel de laatste stand.
 concurrency:
-  group: pages-${{ github.ref }}
-  cancel-in-progress: false
+  group: ironpath-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: 22
 
 jobs:
-  build:
+  kwaliteit:
+    name: Types, code en bestanden
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
       - run: npm ci
       - name: Types controleren
         run: npm run typecheck
-      - name: Tests van de logica
-        run: npm test
-      - name: App bouwen (met versie en changelog)
-        run: npm run build
-      - name: Browsers voor de schermtests
-        run: npx playwright install --with-deps chromium webkit
-      - name: Schermtests (offline, updates, trainingen, back-ups)
-        run: npx playwright test
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: testresultaten
-          path: test-results
-          retention-days: 7
-      - uses: actions/upload-pages-artifact@v5
-        if: github.event_name != 'pull_request'
-        with:
-          path: dist
+      - name: Codecontrole (lint)
+        run: npm run lint
+      - name: Geen geheimen, back-ups of onbedoelde bestanden
+        run: npm run check:repo
 
-  deploy:
-    if: github.event_name != 'pull_request'
+  tests:
+    name: Unit- en integratietests met dekking
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci
+      - name: Unittests
+        run: npm run test:unit
+      - name: Integratie-, database-, migratie- en componenttests
+        run: npm run test:integration
+      - name: Dekking meten (faalt onder de ondergrens)
+        run: npm run test:coverage
+      - name: Dekking per onderdeel tonen
+        if: ${{ !cancelled() }}
+        run: node scripts/coverage-summary.mjs >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with: { name: testdekking, path: coverage, retention-days: 14, if-no-files-found: ignore }
+
+  build:
+    name: App bouwen en nakijken
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci
+      - name: Productieversie bouwen (versie, changelog en offline lijst)
+        run: npm run build
+      - name: Bestanden, verwijzingen, manifest en service worker controleren
+        run: npm run check:dist
+      - name: Controle van de controles
+        run: npx vitest run tests/unit/pipeline.test.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: app, path: dist, include-hidden-files: true, retention-days: 7, if-no-files-found: error }
+
+  schermtests:
+    name: Schermtests (${{ matrix.browser == 'webkit' && 'Safari-engine' || 'Chrome' }})
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: app, path: dist }
+      - name: Browser installeren
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Volledige gebruikersscenario's
+        run: npx playwright test --project=${{ matrix.browser }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with: { name: 'testresultaten-${{ matrix.browser }}', path: test-results, retention-days: 7, if-no-files-found: ignore }
+
+  beveiliging:
+    name: Kwetsbaarheden in pakketten
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci --ignore-scripts
+      # Blokkeert: ernstige lekken in wat gebruikers krijgen, en kritieke lekken in het bouwgereedschap
+      - name: Ernstige lekken in de app (blokkeert)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Kritieke lekken in het gereedschap (blokkeert)
+        run: npm audit --audit-level=critical
+      - name: Echtheid van pakketten (blokkeert)
+        run: npm audit signatures
+      # Waarschuwt enkel: verouderd is niet onveilig
+      - name: Verouderde pakketten (waarschuwing)
+        run: npm outdated > verouderd.txt || { echo "::warning::Er zijn nieuwere pakketversies, zie de samenvatting"; { echo '### Verouderde pakketten'; echo '```'; cat verouderd.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; }
+
+  poort:
+    name: Klaar voor publicatie
+    needs: [kwaliteit, tests, build, schermtests, beveiliging]
+    # Draait altijd, zodat een mislukte of overgeslagen controle hier zichtbaar rood wordt in plaats van stil overgeslagen
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Zijn alle verplichte controles geslaagd?
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.value.result)\t\(.key)"'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null || { echo "::error::Niet gepubliceerd: minstens één verplichte controle is niet geslaagd. Open de rode stap hierboven."; exit 1; }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with: { name: app, path: dist }
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with: { path: dist }
+
+  publiceren:
+    name: Publiceren op GitHub Pages
+    needs: poort
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       pages: write
       id-token: write
@@ -59,20 +169,21 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   online-controle:
-    needs: deploy
+    name: De gepubliceerde app testen
+    needs: publiceren
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium webkit
-      - name: De gepubliceerde app testen in Chrome en de Safari-engine
+      - name: Juiste versie online, start en werkt offline (Chrome en Safari-engine)
         run: npx playwright test --config live/playwright.config.ts
         env:
-          LIVE_URL: ${{ needs.deploy.outputs.url }}
+          LIVE_URL: ${{ needs.publiceren.outputs.url }}

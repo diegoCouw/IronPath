@@ -5,7 +5,7 @@ import { SCENES, thumbPose } from '../art'
 import { db } from '../db/db'
 import { Icon } from './Icon'
 
-export const hasArt = (k: string | null | undefined): k is string => !!k && k in SCENES
+export const hasArt = (k: string | null | undefined): k is string => !!k && Object.hasOwn(SCENES, k)
 
 /** Eigen foto's per oefening, zodat ook tegels en historiek ze tonen zonder ze te kopiëren. */
 const Images = createContext<Map<string, string>>(new Map())

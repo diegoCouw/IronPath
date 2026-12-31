@@ -11,14 +11,35 @@ export const toVariants = (exerciseId: string, names: string[]): ExerciseVariant
 /* ---------- standaardreeksen ---------- */
 const EPOCH = '2000-01-01T00:00:00.000Z'
 const SEEDS: [id: string, name: string, description: string, programs: string[]][] = [
-  ['reeks-ppl', 'Push Pull Legs', 'De negen standaardtrainingen, afwisselend.', ['push-A', 'pull-A', 'legs-A', 'push-B', 'pull-B', 'legs-B', 'push-C', 'pull-C', 'legs-C']],
-  ['reeks-fullbody', 'Full Body', 'Drie trainingen voor het hele lichaam.', ['fullbody-A', 'fullbody-B', 'fullbody-C']],
-  ['reeks-calisthenics', 'Calisthenics', 'Drie trainingen met je eigen lichaamsgewicht.', ['cali-A', 'cali-B', 'cali-C']],
+  // Legs B (Romanian deadlift) staat bewust niet na Pull B (deadlift): zo krijgt je onderrug tijd om te herstellen
+  ['reeks-ppl', 'Push Pull Legs', 'De negen standaardtrainingen, afwisselend. Past bij 4 tot 6 trainingen per week. Train je minder vaak, kies dan Full Body.', ['push-A', 'pull-A', 'legs-A', 'push-B', 'pull-B', 'legs-C', 'push-C', 'pull-C', 'legs-B']],
+  ['reeks-fullbody', 'Full Body', 'Drie trainingen voor het hele lichaam. Past bij 2 of 3 trainingen per week, met telkens een rustdag ertussen.', ['fullbody-A', 'fullbody-B', 'fullbody-C']],
+  ['reeks-calisthenics', 'Calisthenics', 'Drie trainingen met je eigen lichaamsgewicht. Past bij 2 tot 4 trainingen per week.', ['cali-A', 'cali-B', 'cali-C']],
 ]
 export const seedPlans = (): Plan[] => SEEDS.map(([id, name, description, programs]) => {
   const items = programs.map((programId) => ({ id: `${id}:${programId}`, programId }))
   return { id, name, description, items, cursor: items[0].id, status: 'new', round: 1, log: [], activations: [], createdAt: EPOCH, deletedAt: null, updatedAt: EPOCH }
 })
+
+const OLD_TEXT = ['De negen standaardtrainingen, afwisselend.', 'Drie trainingen voor het hele lichaam.', 'Drie trainingen met je eigen lichaamsgewicht.']
+const OLD_PPL = 'push-A,pull-A,legs-A,push-B,pull-B,legs-B,push-C,pull-C,legs-C'
+/**
+ * Brengt standaardreeksen bij die je nooit zelf wijzigde. De volgorde van Push Pull Legs verandert enkel als dat je
+ * huidige ronde niet stoort: tot en met plaats 6 blijf je op dezelfde plaats, daarna wachten we tot de volgende ronde.
+ */
+export function refreshSeedPlans(plans: Plan[], reorder: boolean): Plan[] {
+  return plans.flatMap((p) => {
+    const seed = seedPlans().find((x) => x.id === p.id)
+    if (!seed || p.deletedAt) return []
+    let n = p
+    if (OLD_TEXT.includes(p.description)) n = { ...n, description: seed.description }
+    if (reorder && p.id === 'reeks-ppl' && p.items.map((i) => i.programId).join() === OLD_PPL) {
+      const at = Math.max(0, p.items.findIndex((i) => i.id === p.cursor))
+      if (at <= 5) { const items = [0, 1, 2, 3, 4, 8, 6, 7, 5].map((k) => p.items[k]); n = { ...n, items, cursor: items[at].id } }
+    }
+    return n === p ? [] : [n]
+  })
+}
 
 /* ---------- versie 1 → 2 ---------- */
 type Old<T, K extends keyof T, X> = Omit<T, K> & X

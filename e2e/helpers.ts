@@ -57,3 +57,23 @@ export async function finish(p: Page) {
   await p.getByRole('button', { name: 'Afronden', exact: true }).click()
   await expect(p.getByRole('heading', { name: 'Had je ergens last van?' })).toBeVisible()
 }
+
+/** Zet n afgeronde trainingen rechtstreeks in de database, de nieuwste van gisteren (id s0 … s{n-1}). */
+export const seedHistory = (p: Page, n: number) => p.evaluate(async (n) => {
+  const db = await new Promise<IDBDatabase>((r) => { const o = indexedDB.open('ironpath'); o.onsuccess = () => r(o.result) })
+  const tx = db.transaction(['sessions', 'programs', 'exercises'], 'readwrite')
+  const all = <T>(s: string) => new Promise<T[]>((r) => { const q = tx.objectStore(s).getAll(); q.onsuccess = () => r(q.result as T[]) })
+  const programs = (await all<{ id: string; name: string; category: string; day: string; items: { exerciseId: string }[] }>('programs'))
+  const ex = new Map((await all<{ id: string; name: string; muscle: string; art: string; load: string; unit: string }>('exercises')).map((e) => [e.id, e]))
+  for (let i = 0; i < n; i++) {
+    const g = programs[i % programs.length]
+    const t = new Date(Date.now() - (n - i) * 26 * 3600000)
+    const e = new Date(+t + 3600000).toISOString()
+    tx.objectStore('sessions').put({
+      id: `s${i}`, programId: g.id, title: g.name, category: g.category, day: g.day, startedAt: t.toISOString(), endedAt: e, outcome: 'completed', plan: null, updatedAt: e, cardio: [], complaints: [], notes: [],
+      exercises: g.items.map((it, k) => { const x = ex.get(it.exerciseId)!; return { id: `s${i}e${k}`, exerciseId: x.id, name: x.name, muscle: x.muscle, art: x.art, load: x.load, unit: x.unit, variantId: null, variant: '', status: 'done', note: '', sets: [0, 1, 2, 3].map((z) => ({ id: `s${i}-${k}-${z}`, weightKg: 40 + (i % 50), reps: 8 + z })) } }),
+    })
+  }
+  await new Promise<void>((r) => { tx.oncomplete = () => r() })
+  db.close()
+}, n)

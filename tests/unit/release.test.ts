@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error eenvoudig JS-hulpscript
-import { parseChangelog } from '../scripts/changelog.mjs'
-import { cmpVersion, newReleases, type Release } from '../src/lib/update'
+import { parseChangelog } from '../../scripts/changelog.mjs'
+import { cmpVersion, newReleases, type Release } from '../../src/lib/update'
 
 const log: Release[] = parseChangelog(readFileSync('CHANGELOG.md', 'utf8'))
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'))

@@ -16,7 +16,7 @@ import { Err, Note, Seg, Tag, Top } from '../ui/bits'
 import { confirmDialog, Sheet, toast } from '../ui/feedback'
 import { Icon } from '../ui/Icon'
 import { Chunked, FilterBar, filterExercises, NO_FILTER, type LibFilter } from '../ui/LibraryFilter'
-import { ExerciseBody, FavButton } from './ExerciseInfo'
+import { Alternatives, ExerciseBody, FavButton } from './ExerciseInfo'
 import { HubTabs } from './MyHub'
 
 // Filter en lijstlengte blijven staan zolang de app open is
@@ -50,15 +50,17 @@ export function ExerciseLibrary() {
 export function ExerciseDetail({ id }: { id: string }) {
   const e = useLiveQuery(async () => (await db.exercises.get(id)) ?? null, [id])
   const programs = usePrograms()
+  const all = useExercises()
   const used = useLiveQuery(async () => (await db.sessions.toArray()).some((s) => s.endedAt && s.exercises.some((x) => x.exerciseId === id && x.status === 'done')), [id])
-  if (e === undefined || !programs) return null
+  if (e === undefined || !programs || !all) return null
   if (!e || e.deletedAt) return <><Top title="Oefening" backTo="/oefeningen" /><Note tone="warn">Deze oefening staat niet meer in je bibliotheek.</Note></>
   const inPrograms = programs.filter((p) => p.items.some((i) => i.exerciseId === id))
   return (
     <>
       <Top title={e.name} backTo="/oefeningen"><FavButton id={e.id} name={e.name} /><a className="icon-btn on-bg" aria-label="Oefening bewerken" href={`#/oefeningen/${encodeURIComponent(id)}/bewerken`}><Icon n="edit" size={22} /></a></Top>
       <div className="row">{e.builtin ? !e.customized && <Tag tone="ok">Standaardoefening</Tag> : null}<Origin e={e} /></div>
-      <article className="card" style={{ gap: 18 }}><ExerciseBody e={e} /></article>
+      <article className="card" style={{ gap: 18 }}><h2 className="vh">Uitleg</h2><ExerciseBody e={e} /></article>
+      <Alternatives e={e} all={all} />
       {used && <a className="btn soft" style={{ background: 'var(--surface)' }} href={`#/evolutie/${encodeURIComponent(id)}`}><Icon n="chart" size={20} />Mijn evolutie bekijken</a>}
       {inPrograms.length > 0 && <section className="card"><h2>Zit in deze trainingen</h2><div className="list">{inPrograms.map((p) => <a key={p.id} className="item" data-cat={p.category} style={{ padding: '8px 0', minHeight: 48 }} href={`#/schema/${encodeURIComponent(p.id)}`}><span className="mark" /><span className="grow">{p.name}</span><Icon n="chev" size={18} className="chev" /></a>)}</div></section>}
     </>

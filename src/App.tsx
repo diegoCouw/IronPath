@@ -1,7 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { db } from './db/db'
-import { backupState } from './lib/backup'
+import { backupState } from './lib/backup-info'
+import { getActive } from './db/repo'
 import { match, takeForward, usePath } from './lib/router'
 import { runUpdateCheck, useSettings, useUpdate } from './lib/store'
 import { BodyPage, MeasurementForm } from './pages/Body'
@@ -57,7 +58,7 @@ export function App() {
   const settings = useSettings()
   const update = useUpdate()
   const hasData = useLiveQuery(async () => (await db.measurements.count()) + (await db.sessions.count()) > 0)
-  const training = useLiveQuery(async () => (await db.sessions.toArray()).some((s) => !s.endedAt))
+  const training = useLiveQuery(async () => !!(await getActive()))
   const [reminder, setReminder] = useState<'pending' | 'open' | 'closed'>('pending')
 
   useEffect(() => { if (settings) {
@@ -65,6 +66,9 @@ export function App() {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', settings.theme === 'dark' ? '#141d26' : '#e8edf1')
     try { localStorage.setItem('ironpath-theme', settings.theme) } catch { /* enkel om flikkeren bij het opstarten te vermijden */ }
   } }, [settings?.theme])
+
+  // Vraag het toestel om de opslag niet automatisch op te ruimen, ook na het terugzetten van een back-up
+  useEffect(() => { if (settings?.setupDone) void navigator.storage?.persisted?.().then((ok) => { if (!ok) void navigator.storage.persist?.() }).catch(() => {}) }, [settings?.setupDone])
 
   // Updatecontrole bij het opstarten, zodra er weer internet is, en bij terugkeer na enkele uren (een iPhone-app wordt zelden echt herstart)
   useEffect(() => {

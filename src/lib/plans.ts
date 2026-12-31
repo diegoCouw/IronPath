@@ -1,4 +1,4 @@
-import type { Plan, PlanItem, Session } from '../db/types'
+import type { Plan, PlanItem, Program, Session } from '../db/types'
 import { nowIso, uid } from './util'
 
 /**
@@ -7,14 +7,43 @@ import { nowIso, uid } from './util'
  *  - Een sessie telt mee als ze bij de start aan de beurt was én als 'afgerond' bewaard wordt.
  *  - Weggooien of bewaren als 'afgebroken' verschuift niets. Een andere training evenmin.
  *  - Na het laatste item begint de reeks opnieuw.
+ * Alle schermen en de database gebruiken enkel de functies hieronder; niemand rekent dit zelf uit.
  */
 export const nextItem = (p: Plan): PlanItem | null => p.items.find((i) => i.id === p.cursor) ?? p.items[0] ?? null
 export const position = (p: Plan): number => { const n = nextItem(p); return n ? p.items.indexOf(n) + 1 : 0 }
 export const activePlan = (plans: Plan[]) => plans.find((p) => p.status === 'active' && !p.deletedAt)
 
+export interface UpNext { plan: Plan; item: PlanItem; program: Program; position: number; total: number }
+/** De volgende training volgens de actieve reeks, of null als er geen (bruikbare) actieve reeks is. */
+export function upNext(plans: Plan[], programs: Program[]): UpNext | null {
+  const plan = activePlan(plans)
+  const item = plan && nextItem(plan)
+  const program = item && programs.find((p) => p.id === item.programId && !p.deletedAt)
+  return plan && item && program ? { plan, item, program, position: position(plan), total: plan.items.length } : null
+}
+/** Telt deze lopende sessie, als ze nu afgerond wordt, nog mee in haar reeks? */
+export const willAdvance = (p: Plan | null | undefined, s: Pick<Session, 'plan'>) => !!p && !p.deletedAt && p.id === s.plan?.planId && nextItem(p)?.id === s.plan.itemId
+
+/**
+ * Herstelt reeksen na samenvoegen, importeren of verwijderen: verwijzingen naar trainingen die niet meer bestaan
+ * verdwijnen (de positie schuift naar het eerstvolgende item) en er is hoogstens één actieve reeks.
+ * Geeft enkel gewijzigde reeksen terug.
+ */
+export function repairPlans(plans: Plan[], programs: Pick<Program, 'id' | 'deletedAt'>[], t = nowIso()): Plan[] {
+  const ok = new Set(programs.filter((p) => !p.deletedAt).map((p) => p.id))
+  const keep = plans.filter((p) => p.status === 'active' && !p.deletedAt).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]?.id
+  return plans.flatMap((p) => {
+    let n = p
+    const items = p.items.filter((i) => ok.has(i.programId))
+    if (items.length !== p.items.length) n = { ...withItems(n, items), updatedAt: t }
+    if (n.status === 'active' && (n.deletedAt || n.id !== keep || !n.items.length)) n = stop(n, 'paused', t)
+    return n === p ? [] : [n]
+  })
+}
+
 export function advance(p: Plan, s: Pick<Session, 'id' | 'plan' | 'programId' | 'title'>, at = nowIso()): Plan {
   const cur = nextItem(p)
-  if (!cur || s.plan?.planId !== p.id || s.plan.itemId !== cur.id || p.log.some((l) => l.sessionId === s.id)) return p
+  if (!cur || !willAdvance(p, s) || p.log.some((l) => l.sessionId === s.id)) return p
   const i = p.items.indexOf(cur)
   const last = i === p.items.length - 1
   return {
@@ -27,7 +56,10 @@ export function advance(p: Plan, s: Pick<Session, 'id' | 'plan' | 'programId' | 
 export function withItems(p: Plan, items: PlanItem[]): Plan {
   const has = (id: string) => items.some((i) => i.id === id)
   let cursor: string | null = items[0]?.id ?? null
-  const at = p.items.findIndex((i) => i.id === p.cursor)
+  const cur = nextItem(p)
+  // Nog nooit gestart: dan begint de reeks gewoon bij de nieuwe eerste training
+  if (p.status === 'new' && !p.log.length && cur === (p.items[0] ?? null)) return { ...p, items, cursor }
+  const at = cur ? p.items.indexOf(cur) : -1
   if (at >= 0) for (let k = 0; k < p.items.length; k++) {
     const id = p.items[(at + k) % p.items.length].id
     if (has(id)) { cursor = id; break }

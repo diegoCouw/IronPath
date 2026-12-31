@@ -1,10 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { activeChecklist, addChecklistItem, deleteChecklistItem, saveSettings, ValidationError } from '../db/repo'
 import { db } from '../db/db'
 import type { RestorePoint, Settings } from '../db/types'
 import { ageOn } from '../lib/body'
-import { backupState, exportBackup, importBackup, parseBackup } from '../lib/backup'
+import { backupState } from '../lib/backup-info'
 import { runUpdateCheck, showUpdate, useSettings, useUpdate } from '../lib/store'
 import { fmtDate, fmtTime, parseNum, relDay } from '../lib/util'
 import { APP_VERSION } from '../lib/version'
@@ -12,18 +12,21 @@ import { Err, Note, NumInput, Seg, Top } from '../ui/bits'
 import { confirmDialog, Sheet, toast } from '../ui/feedback'
 import { Icon } from '../ui/Icon'
 import { InstallHelp, isStandalone } from '../ui/Install'
-import { ImportSheet } from './Import'
 import { checkBirth, checkHeight } from './profile'
 import { ReleaseList } from './Update'
 
 /* ---------- back-up ---------- */
+// Controle en omzetting van back-ups is zwaar en zelden nodig: pas laden op dit scherm, uit de offline cache.
+const loadBackup = () => import('../lib/backup')
+const ImportSheet = lazy(() => import('./Import').then((m) => ({ default: m.ImportSheet })))
 export function useExport(after?: () => void) {
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<string | null>(null)
+  useEffect(() => { void loadBackup() }, []) // vooraf klaarzetten: delen op iPhone moet meteen na je tik
   const run = async (forceDownload = false) => {
     setBusy(true)
     try {
-      const r = await exportBackup(forceDownload)
+      const r = await (await loadBackup()).exportBackup(forceDownload)
       if (r.result === 'cancelled') toast('Back-up geannuleerd')
       else { setDone(r.name); toast('Back-up gemaakt'); after?.() }
     } catch { await confirmDialog({ title: 'Back-up niet gelukt', body: 'Het bestand kon niet gemaakt worden. Probeer het opnieuw. Je gegevens zijn niet gewijzigd.', ok: 'Begrepen', cancel: 'Sluiten' }) }
@@ -57,7 +60,7 @@ function BackupSection({ s }: { s: Settings }) {
   useEffect(() => { navigator.storage?.persisted?.().then(setPersisted, () => {}) }, [])
   const restore = async (p: RestorePoint) => {
     if (!(await confirmDialog({ title: 'Herstelpunt terugzetten?', body: `Je gegevens van nu worden vervangen door die van ${fmtDate(p.createdAt)} om ${fmtTime(p.createdAt)}. Er wordt eerst een nieuw herstelpunt gemaakt.`, ok: 'Terugzetten', danger: true }))) return
-    try { await importBackup(parseBackup(p.json), 'replace', 'Voor terugzetten van herstelpunt'); toast('Herstelpunt teruggezet') } catch { toast('Terugzetten is niet gelukt') }
+    try { const { importBackup, parseBackup } = await loadBackup(); await importBackup(parseBackup(p.json), 'replace', 'Voor terugzetten van herstelpunt'); toast('Herstelpunt teruggezet') } catch { toast('Terugzetten is niet gelukt. Je gegevens zijn niet gewijzigd.', true) }
   }
   return (
     <section className="card" id="backup">
@@ -70,7 +73,7 @@ function BackupSection({ s }: { s: Settings }) {
       <p className="sub">Je gegevens staan alleen op dit toestel. Ze kunnen verdwijnen als je het toestel verliest, je browsergegevens wist of het systeem opslag vrijmaakt. Maak daarom regelmatig een back-up.{persisted === true && ' Je toestel heeft beloofd de opslag niet automatisch op te ruimen.'}</p>
       {points.length > 0 && <div className="stack tight"><h3>Herstelpunten</h3><p className="sub">Automatisch gemaakt vóór een import. De laatste drie blijven bewaard.</p>
         {points.map((p) => <div key={p.id} className="row"><span className="grow"><strong>{fmtDate(p.createdAt)}, {fmtTime(p.createdAt)}</strong><br /><span className="sub">{p.reason}</span></span><button className="btn soft small" onClick={() => restore(p)}>Terugzetten</button></div>)}</div>}
-      {file && <ImportSheet file={file} onClose={() => setFile(null)} />}
+      {file && <Suspense><ImportSheet file={file} onClose={() => setFile(null)} /></Suspense>}
     </section>
   )
 }
