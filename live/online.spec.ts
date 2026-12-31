@@ -15,7 +15,8 @@ test('online app: juiste versie, service worker actief en alles offline beschikb
   await page.getByLabel(/^Lengte/).fill('180')
   await page.getByRole('button', { name: 'Beginnen' }).click()
   await expect(page.getByRole('heading', { name: 'Dag Test' })).toBeVisible()
-  await page.waitForFunction(async () => !!navigator.serviceWorker.controller && (await caches.keys()).some((k) => /^ironpath-\d/.test(k)), null, { timeout: 60000 })
+  // De service worker neemt pas over als elk bestand gedownload en gecontroleerd is
+  await page.evaluate(async () => { while (!navigator.serviceWorker.controller) await new Promise((r) => setTimeout(r, 50)) })
   const r = await page.evaluate(async () => {
     const files = (await (await fetch('precache.json', { cache: 'no-store' })).json()).files as { url: string }[]
     const cache = await caches.open((await caches.keys()).find((k) => /^ironpath-\d/.test(k))!)
