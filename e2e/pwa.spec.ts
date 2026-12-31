@@ -32,10 +32,11 @@ test('installeerbaar: manifest, iconen en standalone', async ({ page, site, requ
   }
 })
 
-test('werkt volledig offline, ook na opnieuw openen', async ({ page: p, site, context }) => {
+test('werkt volledig offline, ook na opnieuw openen', async ({ page: p, site, context, browserName }) => {
   await boot(p, site)
   await site.close() // server weg = echt offline, ook voor de service worker
-  await context.setOffline(true)
+  // Playwrights setOffline blokkeert in WebKit ook de service worker; daar volstaat de verdwenen server
+  if (browserName !== 'webkit') await context.setOffline(true)
   await p.reload()
   await expect(p.getByRole('heading', { name: 'Dag Diego' })).toBeVisible()
   await measure(p, '2026-01-10', '85', '22')
