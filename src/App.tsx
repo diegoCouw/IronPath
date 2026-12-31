@@ -72,7 +72,7 @@ export function App() {
   useEffect(() => {
     if (reminder !== 'pending' || !settings || hasData === undefined || training === undefined) return
     // Nooit midden in een training: iOS herstart de app vaak tussen twee sets. Het dashboard toont de waarschuwing wel.
-    setReminder(settings.setupDone && hasData && !training && backupState(settings.lastExportAt).due ? 'open' : 'closed')
+    setReminder(settings.setupDone && hasData && !training && backupState(settings).due ? 'open' : 'closed')
   }, [settings, hasData, training, reminder])
 
   useEffect(() => { scrollTo(0, 0) }, [path])

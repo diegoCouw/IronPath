@@ -32,7 +32,7 @@ De app op je beginscherm heeft een eigen opslag, los van Safari. Voer je gegeven
 - **Samenvoegen** voegt toe wat ontbreekt. Bestaat hetzelfde item in twee versies, dan blijft de laatst gewijzigde. Iets wat je na de back-up verwijderde, komt bij samenvoegen terug.
 - **Vervangen** zet alles terug zoals in de back-up.
 - Vóór elke import maakt de app een herstelpunt. De laatste drie blijven bewaard.
-- Na 30 dagen zonder back-up krijg je een herinnering.
+- Na 30 dagen zonder back-up krijg je een herinnering. De eerste komt ten vroegste een maand nadat je de app in gebruik nam.
 
 Zet nooit een back-upbestand in deze repository: die is publiek.
 

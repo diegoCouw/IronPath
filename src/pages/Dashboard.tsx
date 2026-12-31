@@ -39,7 +39,7 @@ export function Dashboard() {
   const next = programs.find((p) => p.id === nextProgramId(sessions))
   const now = new Date()
   const month = finished.filter((x) => { const d = new Date(x.startedAt); return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear() }).length
-  const b = backupState(s.lastExportAt)
+  const b = backupState(s)
   return (
     <>
       <header className="top"><span style={{ borderRadius: 10, overflow: 'hidden', display: 'grid' }}><Logo size={40} /></span><h1>Dag {s.username}</h1></header>
@@ -56,7 +56,7 @@ export function Dashboard() {
       {last && <a className="card" data-cat={last.category} href={`#/historiek/${last.id}`} style={{ textDecoration: 'none' }}>
         <div className="row"><span className="mark" /><div className="grow"><h2>Laatste training: {sessionTitle(last)}</h2><p className="sub">{relDay(last.startedAt)}, {fmtDuration(durationMs(last))}, {plural(doneExercises(last).length, 'oefening', 'oefeningen')}</p></div><Icon n="chev" size={18} /></div>
         <Barbell plates={last.exercises.map(plateOf)} height={52} label={`${doneExercises(last).length} van ${last.exercises.length} oefeningen uitgevoerd`} /></a>}
-      <Note tone={b.due ? 'warn' : 'good'} icon={b.due ? 'warn' : 'save'}><p>{backupText(s)}{b.due && b.days !== null && ' Dat is meer dan 30 dagen geleden.'}</p>{b.due && <a className="btn small" href="#/instellingen">Back-up maken</a>}</Note>
+      <Note tone={b.due ? 'warn' : b.days === null ? undefined : 'good'} icon={b.due ? 'warn' : 'save'}><p>{backupText(s)}{b.due && b.days !== null && ' Dat is meer dan 30 dagen geleden.'}</p>{b.due && <a className="btn small" href="#/instellingen">Back-up maken</a>}</Note>
       <InstallCard />
     </>
   )

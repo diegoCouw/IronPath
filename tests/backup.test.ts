@@ -27,7 +27,27 @@ describe('bestandsnaam', () => {
 
 describe('30 dagen', () => {
   const now = Date.parse('2026-12-31T12:00:00Z')
-  it.each([[null, true], ['2026-12-30T12:00:00Z', false], ['2026-12-01T12:00:00Z', false], ['2026-12-01T11:59:00Z', true]])('%s → %s', (at, due) => { expect(backupState(at, now).due).toBe(due) })
+  const vers = '2026-12-31T11:00:00Z'
+  const oud = '2026-01-01T00:00:00Z'
+  it.each([['2026-12-30T12:00:00Z', false], ['2026-12-01T12:00:00Z', false], ['2026-12-01T11:59:00Z', true]])('laatste back-up %s → %s', (at, due) => { expect(backupState({ lastExportAt: at, firstUseAt: oud }, now).due).toBe(due) })
+  it('nog nooit een back-up: pas een maand na het eerste gebruik', () => {
+    expect(backupState({ lastExportAt: null, firstUseAt: vers }, now)).toEqual({ due: false, days: null })
+    expect(backupState({ lastExportAt: null, firstUseAt: null }, now).due).toBe(false)
+    expect(backupState({ lastExportAt: null, firstUseAt: '2026-12-01T11:59:00Z' }, now).due).toBe(true)
+  })
+  it('bestaande installatie krijgt een begindatum uit de oudste registratie, of vandaag', async () => {
+    await ensureSeed()
+    expect(Date.now() - Date.parse((await db.settings.get('settings'))!.firstUseAt!)).toBeLessThan(60000)
+    await db.settings.update('settings', { firstUseAt: null })
+    await db.measurements.add(m('a', 80, '2026-03-01T00:00:00.000Z'))
+    await ensureSeed()
+    expect((await db.settings.get('settings'))!.firstUseAt).toBe('2026-03-01T00:00:00.000Z')
+  })
+  it('aanvaardt een back-up van versie 1.0.0, zonder begindatum', async () => {
+    const b = await json()
+    delete b.data.settings.firstUseAt
+    expect(parseBackup(JSON.stringify(b)).data.settings.firstUseAt).toBeNull()
+  })
 })
 
 describe('import', () => {

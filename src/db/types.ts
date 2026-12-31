@@ -15,6 +15,8 @@ export interface Settings {
   theme: 'light' | 'dark'
   setupDone: boolean
   lastExportAt: string | null
+  /** begin van het gebruik: de eerste back-upherinnering komt pas een maand later */
+  firstUseAt: string | null
   updatedAt: string
 }
 

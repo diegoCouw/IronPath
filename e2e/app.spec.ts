@@ -340,10 +340,19 @@ test('back-up: exporteren, ongeldig weigeren, vervangen, samenvoegen, herstelpun
 
 test('back-upherinnering na 30 dagen, met Later', async ({ app: p }) => {
   await measure(p, '2026-01-10', '85', '22')
-  const age = (days: number) => p.evaluate((n) => new Promise<void>((ok) => {
+  // net begonnen: geen melding, ook niet na opnieuw openen
+  await p.reload()
+  await expect(p.getByRole('heading', { name: 'Metingen', exact: true })).toBeVisible()
+  await p.waitForTimeout(500)
+  await expect(p.getByRole('dialog')).toHaveCount(0)
+  const age = (days: number, key = 'lastExportAt') => p.evaluate(([n, k]) => new Promise<void>((ok) => {
     const q = indexedDB.open('ironpath')
-    q.onsuccess = () => { const st = q.result.transaction('settings', 'readwrite').objectStore('settings'); const g = st.get('settings'); g.onsuccess = () => { st.put({ ...g.result, lastExportAt: new Date(Date.now() - n * 864e5).toISOString() }).onsuccess = () => ok() } }
-  }), days)
+    q.onsuccess = () => { const st = q.result.transaction('settings', 'readwrite').objectStore('settings'); const g = st.get('settings'); g.onsuccess = () => { st.put({ ...g.result, [k]: new Date(Date.now() - n * 864e5).toISOString() }).onsuccess = () => ok() } }
+  }), [days, key] as const)
+  await age(31, 'firstUseAt')
+  await p.reload()
+  await expect(p.getByRole('dialog')).toContainText('meer dan een maand')
+  await p.getByRole('button', { name: 'Later' }).click()
   await age(29)
   await p.reload()
   await expect(p.getByRole('heading', { name: 'Metingen', exact: true })).toBeVisible()

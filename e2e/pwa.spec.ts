@@ -41,7 +41,6 @@ test('werkt volledig offline, ook na opnieuw openen', async ({ page: p, site, co
   await expect(p.getByRole('heading', { name: 'Dag Diego' })).toBeVisible()
   await measure(p, '2026-01-10', '85', '22')
   await p.reload()
-  await p.getByRole('button', { name: 'Later' }).click() // back-upherinnering
   await expect(p.locator('.stat').filter({ hasText: 'Vetmassa' })).toContainText('18,7')
   await tab(p, 'Instellingen')
   await p.getByRole('button', { name: 'Controleer op updates' }).click()
@@ -57,8 +56,6 @@ test('update pas na bevestiging, gegevens blijven behouden', async ({ page: p, s
   const r = release('1.1.0+abc1234', ['Nieuwe grafiek voor je slaap.'])
   site.state.dir = r.dir
   await p.reload()
-  // de herinnering voor een back-up gaat voor; daarna volgt het updatevenster
-  await p.getByRole('button', { name: 'Later' }).click()
   await expect(p.getByRole('dialog')).toContainText('Nieuwe grafiek voor je slaap.')
   await expect(p.getByRole('dialog')).toContainText(r.old)
   await expect(p.getByRole('dialog')).toContainText('1.1.0+abc1234')
@@ -69,11 +66,9 @@ test('update pas na bevestiging, gegevens blijven behouden', async ({ page: p, s
   const q = await context.newPage()
   await q.goto(site.url)
   await q.getByRole('button', { name: 'Later' }).click()
-  await q.getByRole('button', { name: 'Later' }).click()
   await version(q, r.old)
   await q.getByRole('button', { name: 'Controleer op updates' }).click()
   await q.getByRole('button', { name: 'Update nu' }).click()
-  await q.getByRole('button', { name: 'Later' }).click() // back-upherinnering na het herladen
   await version(q, '1.1.0+abc1234')
   await tab(q, 'Metingen')
   await expect(q.locator('.stat').filter({ hasText: 'Gewicht' })).toContainText('85,0')
@@ -82,7 +77,7 @@ test('update pas na bevestiging, gegevens blijven behouden', async ({ page: p, s
 
 test('mislukte update: oude versie blijft werken, daarna lukt het alsnog', async ({ page: p, site }) => {
   await boot(p, site)
-  const r = release('1.0.1+def5678', ['Bugfix.'])
+  const r = release('1.1.1+def5678', ['Bugfix.'])
   site.state.dir = r.dir
   site.state.broken = 'icon-512.png'
   await p.reload()
@@ -95,12 +90,12 @@ test('mislukte update: oude versie blijft werken, daarna lukt het alsnog', async
   site.state.broken = null
   await p.getByRole('button', { name: 'Controleer op updates' }).click()
   await p.getByRole('button', { name: 'Update nu' }).click()
-  await expect(p.getByText('1.0.1+def5678', { exact: true })).toBeVisible()
+  await expect(p.getByText('1.1.1+def5678', { exact: true })).toBeVisible()
 })
 
 test('beschadigd bestand wordt nooit geactiveerd', async ({ page: p, site }) => {
   await boot(p, site)
-  const r = release('1.0.2+bad0000', ['Kapot.'])
+  const r = release('1.1.2+bad0000', ['Kapot.'])
   const js = readdirSync(r.dir + 'assets').find((f) => f.startsWith('index-') && f.endsWith('.js'))!
   writeFileSync(r.dir + 'assets/' + js, 'half bestand')
   site.state.dir = r.dir

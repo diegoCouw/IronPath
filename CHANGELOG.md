@@ -3,6 +3,10 @@
 Dit bestand is de bron voor het updatevenster in de app. Schrijf elke regel voor een gewone gebruiker.
 Formaat per versie: `## [MAJOR.MINOR.PATCH] - JJJJ-MM-DD`, gevolgd door regels die met `- ` beginnen.
 
+## [1.0.1] - 2026-12-31
+
+- De herinnering voor een back-up verschijnt niet meer bij de start, maar pas na een maand gebruik.
+
 ## [1.0.0] - 2026-12-31
 
 - Eerste versie van IronPath.

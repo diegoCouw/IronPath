@@ -22,7 +22,7 @@ const pos = z.number().finite().nonnegative()
 
 const zSettings = z.object({
   key: z.literal('settings'), username: z.string().trim().min(1), birthDate: day.nullable(), heightCm: z.number().positive().max(300).nullable(),
-  refSex: z.enum(['m', 'v']), theme: z.enum(['light', 'dark']), setupDone: z.boolean(), lastExportAt: iso.nullable(), updatedAt: iso,
+  refSex: z.enum(['m', 'v']), theme: z.enum(['light', 'dark']), setupDone: z.boolean(), lastExportAt: iso.nullable(), firstUseAt: iso.nullable().default(null), updatedAt: iso,
 })
 const zMeasurement = z.object({ id, date: day, weightKg: z.number().positive().max(700), bodyFatPct: z.number().min(0).max(100), waistCm: z.number().positive().max(400).nullable(), createdAt: iso, updatedAt: iso })
 const zExercise = z.object({
@@ -206,8 +206,9 @@ export async function exportBackup(forceDownload = false): Promise<{ result: Exp
 }
 
 export const BACKUP_MAX_DAYS = 30
-export function backupState(lastExportAt: string | null, now = Date.now()): { due: boolean; days: number | null } {
-  if (!lastExportAt) return { due: true, days: null }
-  const ms = now - Date.parse(lastExportAt)
-  return { due: ms > BACKUP_MAX_DAYS * 86400000, days: Math.max(0, Math.floor(ms / 86400000)) }
+/** Zonder back-up telt de maand vanaf het eerste gebruik, zodat een nieuwe gebruiker niet meteen een melding krijgt. */
+export function backupState(s: { lastExportAt: string | null; firstUseAt: string | null }, now = Date.now()): { due: boolean; days: number | null } {
+  const from = s.lastExportAt ?? s.firstUseAt
+  const ms = from ? now - Date.parse(from) : 0
+  return { due: ms > BACKUP_MAX_DAYS * 86400000, days: s.lastExportAt ? Math.max(0, Math.floor(ms / 86400000)) : null }
 }

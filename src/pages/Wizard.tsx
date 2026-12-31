@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { saveSettings, cleanName } from '../db/repo'
 import type { Settings } from '../db/types'
-import { parseNum, localDate } from '../lib/util'
+import { nowIso, parseNum, localDate } from '../lib/util'
 import { Err, NumInput, Seg } from '../ui/bits'
 import { toast } from '../ui/feedback'
 import { Icon } from '../ui/Icon'
@@ -23,7 +23,7 @@ export function Wizard({ settings }: { settings: Settings }) {
     const e = { name: cleanName(name) ? undefined : 'Vul een gebruikersnaam in om verder te gaan.', birth: checkBirth(birth), height: checkHeight(height) }
     setErrs(e)
     if (Object.values(e).some(Boolean)) return
-    await saveSettings({ username: name, birthDate: birth || null, heightCm: parseNum(height), refSex: sex, setupDone: true })
+    await saveSettings({ username: name, birthDate: birth || null, heightCm: parseNum(height), refSex: sex, setupDone: true, firstUseAt: nowIso() })
     navigator.storage?.persist?.().catch(() => {})
     toast('Klaar, je kan beginnen')
   }

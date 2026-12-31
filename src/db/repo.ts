@@ -9,7 +9,7 @@ const EPOCH = '2000-01-01T00:00:00.000Z'
 
 export const DEFAULT_SETTINGS: Settings = {
   key: 'settings', username: '', birthDate: null, heightCm: null, refSex: 'm', theme: 'dark',
-  setupDone: false, lastExportAt: null, updatedAt: EPOCH,
+  setupDone: false, lastExportAt: null, firstUseAt: null, updatedAt: EPOCH,
 }
 
 /**
@@ -17,8 +17,14 @@ export const DEFAULT_SETTINGS: Settings = {
  * Raakt nooit iets aan wat de gebruiker zelf wijzigde of verwijderde.
  */
 export async function ensureSeed(force = false) {
-  await db.transaction('rw', [db.settings, db.exercises, db.programs, db.checklist, db.meta], async () => {
+  await db.transaction('rw', [db.settings, db.exercises, db.programs, db.checklist, db.meta, db.measurements, db.sessions], async () => {
     if (!(await db.settings.get('settings'))) await db.settings.add(DEFAULT_SETTINGS)
+    // Al in gebruik van voor dit veld bestond: neem de oudste registratie, anders vandaag
+    const cur = (await db.settings.get('settings'))!
+    if (cur.setupDone && !cur.firstUseAt) {
+      const dates = [...(await db.measurements.toArray()).map((m) => m.createdAt), ...(await db.sessions.toArray()).map((s) => s.startedAt)].sort()
+      await db.settings.update('settings', { firstUseAt: dates[0] ?? nowIso() })
+    }
     const v = (await db.meta.get('seedVersion'))?.value
     if (v === SEED_VERSION && !force) return
     const have = new Map((await db.exercises.toArray()).map((e) => [e.id, e]))

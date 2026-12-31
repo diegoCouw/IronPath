@@ -33,16 +33,16 @@ export function useExport(after?: () => void) {
 }
 
 export const backupText = (s: Settings) => {
-  const b = backupState(s.lastExportAt)
+  const b = backupState(s)
   return b.days === null ? 'Je maakte nog geen back-up.' : `Laatste back-up: ${relDay(s.lastExportAt!)}.`
 }
 
 export function BackupReminder({ settings, onClose }: { settings: Settings; onClose: () => void }) {
   const { busy, run } = useExport(onClose)
-  const { days } = backupState(settings.lastExportAt)
+  const { days } = backupState(settings)
   return (
     <Sheet title="Tijd voor een back-up" onClose={onClose}>
-      <p>{days === null ? 'Je maakte nog geen back-up van je gegevens.' : `Je laatste back-up is ${days} dagen oud.`} Alles staat enkel op dit toestel. Raakt het kwijt of wordt de opslag gewist, dan heb je de back-up nodig.</p>
+      <p>{days === null ? 'Je gebruikt IronPath nu meer dan een maand en maakte nog geen back-up.' : `Je laatste back-up is ${days} dagen oud.`} Alles staat enkel op dit toestel. Raakt het kwijt of wordt de opslag gewist, dan heb je de back-up nodig.</p>
       <div className="btns"><button className="btn soft" onClick={onClose}>Later</button><button className="btn" disabled={busy} onClick={() => run()}><Icon n="save" size={20} />Back-up maken</button></div>
     </Sheet>
   )
@@ -62,7 +62,7 @@ function BackupSection({ s }: { s: Settings }) {
   return (
     <section className="card" id="backup">
       <h2>Back-up</h2>
-      <Note tone={backupState(s.lastExportAt).due ? 'warn' : 'good'}><p>{backupText(s)}{s.lastExportAt && ` (${fmtDate(s.lastExportAt)})`}</p></Note>
+      <Note tone={backupState(s).due ? 'warn' : s.lastExportAt ? 'good' : undefined}><p>{backupText(s)}{s.lastExportAt && ` (${fmtDate(s.lastExportAt)})`}</p></Note>
       <button className="btn big" disabled={busy} onClick={() => run()}><Icon n="save" />Back-up maken / Exporteren</button>
       {done && <Note tone="good"><p><strong>{done}</strong> is klaar. Kies “Bewaar in Bestanden” om het op je iPhone te bewaren.</p><p>IronPath kan niet controleren of je het bestand echt bewaard hebt. Kijk even na in de app Bestanden.</p><button className="btn line small" onClick={() => run(true)}>Bestand rechtstreeks downloaden</button></Note>}
       <button className="btn soft" onClick={() => pick.current?.click()}><Icon n="upload" size={21} />Back-up herstellen / Importeren</button>
