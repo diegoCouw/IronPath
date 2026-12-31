@@ -7,7 +7,7 @@ export function Sheet({ title, onClose, children, dismissable = true }: { title:
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const d = ref.current!
-    if (!d.open) { d.showModal(); d.focus() }
+    if (!d.open) { d.showModal(); d.focus({ preventScroll: true }) }
     const overflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     return () => { document.body.style.overflow = overflow; if (d.open) d.close() }

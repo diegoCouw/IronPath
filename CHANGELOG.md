@@ -3,6 +3,10 @@
 Dit bestand is de bron voor het updatevenster in de app. Schrijf elke regel voor een gewone gebruiker.
 Formaat per versie: `## [MAJOR.MINOR.PATCH] - JJJJ-MM-DD`, gevolgd door regels die met `- ` beginnen.
 
+## [1.1.1] - 2026-12-31
+
+- Een oefening of ander scherm opent nu altijd bovenaan, ook als je ver naar beneden had gescrold.
+
 ## [1.1.0] - 2026-12-31
 
 - Trainingsreeksen: bepaal zelf de volgorde van je trainingen. Het dashboard toont altijd de juiste volgende training.

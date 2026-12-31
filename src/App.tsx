@@ -84,19 +84,39 @@ export function App() {
     setReminder(settings.setupDone && hasData && !training && backupState(settings).due ? 'open' : 'closed')
   }, [settings, hasData, training, reminder])
 
-  // Vooruit begint bovenaan; terug herstelt de plaats in de lijst zodra de inhoud er staat
-  const scroll = useRef({ path, pos: new Map<string, number>() })
-  useEffect(() => { const f = () => scroll.current.pos.set(scroll.current.path, scrollY); addEventListener('scroll', f, { passive: true }); return () => removeEventListener('scroll', f) }, [])
+  // Vooruit begint bovenaan; terug herstelt de plaats in de lijst.
+  // Safari op iPhone scrolt in een apart proces: staat een nieuwe pagina nog leeg, dan gaat één scrollTo verloren en
+  // blijft de oude diepte staan zodra de inhoud verschijnt. Daarom bewaken we de plaats kort, tot je zelf iets aanraakt.
+  const scroll = useRef({ path, pos: new Map<string, number>(), busy: false })
+  useEffect(() => {
+    history.scrollRestoration = 'manual'
+    const f = () => { if (!scroll.current.busy) scroll.current.pos.set(scroll.current.path, scrollY) }
+    addEventListener('scroll', f, { passive: true })
+    return () => removeEventListener('scroll', f)
+  }, [])
   useLayoutEffect(() => {
-    const y = takeForward() ? 0 : scroll.current.pos.get(path) ?? 0
-    scroll.current.path = path
+    const st = scroll.current
+    const y = takeForward() ? 0 : st.pos.get(path) ?? 0
+    st.path = path
+    st.pos.set(path, y)
+    st.busy = true
     scrollTo(0, 0)
-    if (!y) return
-    const until = performance.now() + 800
+    const until = performance.now() + 900
     let raf = 0
-    const step = () => { if (document.documentElement.scrollHeight >= y + innerHeight || performance.now() > until) scrollTo(0, y); else raf = requestAnimationFrame(step) }
+    let nudged = false
+    const step = () => {
+      const max = document.documentElement.scrollHeight - innerHeight
+      const goal = Math.max(0, Math.min(y, max))
+      if (!nudged && max > 1) { nudged = true; scrollTo(0, goal ? goal - 1 : 1) } // een echte verplaatsing, anders negeert Safari ze
+      else if (Math.abs(scrollY - goal) > 0.5) scrollTo(0, goal)
+      if (performance.now() < until) raf = requestAnimationFrame(step)
+      else stop()
+    }
+    const events = ['pointerdown', 'touchstart', 'wheel', 'keydown'] as const
+    const stop = () => { cancelAnimationFrame(raf); st.busy = false; events.forEach((e) => removeEventListener(e, stop)) }
+    events.forEach((e) => addEventListener(e, stop, { passive: true }))
     raf = requestAnimationFrame(step)
-    return () => cancelAnimationFrame(raf)
+    return stop
   }, [path])
 
   if (!settings) return null

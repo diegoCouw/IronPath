@@ -9,12 +9,15 @@ const get = () => location.hash.replace(/^#/, '') || '/'
 const sub = (f: () => void) => { addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }
 export const usePath = () => useSyncExternalStore(sub, get)
 
+/** Sluit het toetsenbord voor we van pagina wisselen, anders verschuift iOS de nieuwe pagina */
+const leave = () => { forward = true; (document.activeElement as HTMLElement | null)?.blur?.() }
+
 export function go(path: string, replace = false) {
-  forward = true
+  leave()
   if (replace) location.replace(`#${path}`)
   else { depth++; location.hash = path }
 }
-addEventListener('click', (e) => { if ((e.target as Element)?.closest?.('a[href^="#"]')) { depth++; forward = true } })
+addEventListener('click', (e) => { if ((e.target as Element)?.closest?.('a[href^="#"]')) { depth++; leave() } })
 export function back(fallback: string) {
   if (depth > 0) { depth--; history.back() } else go(fallback, true)
 }

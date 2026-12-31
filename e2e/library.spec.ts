@@ -250,3 +250,41 @@ test('trainingsreeks: maken, activeren, automatisch doorschuiven, wisselen, back
   await go(p, '/historiek')
   await expect(p.getByText('Afgebroken')).toHaveCount(1)
 })
+
+test('elk scherm opent bovenaan, ook als de browser de oude diepte terugzet', async ({ app: p }) => {
+  // Bootst Safari op iPhone na: net na het openen springt de pagina naar de oude diepte
+  const jumpy = async (click: () => Promise<void>, sees: string) => {
+    await p.evaluate(() => {
+      const old = document.querySelector('main h1')?.textContent
+      const f = () => { const m = document.documentElement.scrollHeight - innerHeight; if (document.querySelector('main h1') && document.querySelector('main h1')!.textContent !== old && m > 50) setTimeout(() => { scrollTo(0, 99999); document.body.dataset.jumped = '1' }, 60); else requestAnimationFrame(f) }
+      delete document.body.dataset.jumped
+      requestAnimationFrame(f)
+    })
+    await click()
+    await expect(p.getByText(sees).first()).toBeVisible()
+    await expect(p.locator('body')).toHaveAttribute('data-jumped', '1')
+    await expect.poll(() => p.evaluate(() => scrollY)).toBe(0)
+    await p.waitForTimeout(1000)
+    expect(await p.evaluate(() => scrollY)).toBe(0)
+  }
+  await p.setViewportSize({ width: 390, height: 440 })
+  await go(p, '/oefeningen')
+  await expect(p.locator('.lib-tile').first()).toBeVisible()
+  await p.evaluate(() => scrollTo(0, 1800))
+  await p.waitForTimeout(200)
+  await jumpy(() => p.locator('.lib-tile a').nth(14).evaluate((e: HTMLElement) => e.click()), 'Stap voor stap')
+  // tijdens een training
+  await p.setViewportSize({ width: 390, height: 260 })
+  await go(p, '/schema/fullbody-A')
+  await p.getByRole('button', { name: 'Training starten' }).click()
+  await p.waitForTimeout(1000)
+  await p.evaluate(() => scrollTo(0, 1500))
+  await p.waitForTimeout(200)
+  await jumpy(() => p.locator('.tile a').last().evaluate((e: HTMLElement) => e.click()), 'Eerste keer')
+  await p.setViewportSize({ width: 390, height: 440 })
+  // zelf scrollen blijft altijd mogelijk, ook meteen na het openen
+  await go(p, '/oefeningen/push-up')
+  await expect(p.getByText('Stap voor stap')).toBeVisible()
+  await p.evaluate(() => { dispatchEvent(new WheelEvent('wheel')); scrollBy(0, 300) })
+  await expect.poll(() => p.evaluate(() => scrollY)).toBeGreaterThan(200)
+})
