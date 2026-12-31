@@ -65,7 +65,7 @@ test('metingen: berekenen, vergelijken, grafiek, aanpassen en verwijderen', asyn
   await expect(p.locator('.chart').nth(2).locator('circle')).toHaveCount(3)
   // aanpassen
   await p.locator('a.item').filter({ hasText: '10 mrt 2026' }).click()
-  await p.getByLabel('Gewicht').fill('80')
+  await p.getByRole('textbox', { name: 'Gewicht' }).fill('80')
   await p.getByRole('button', { name: 'Meting bewaren' }).click()
   await expect(stat('Vetmassa')).toContainText('16,0kg')
   // verwijderen
@@ -75,7 +75,7 @@ test('metingen: berekenen, vergelijken, grafiek, aanpassen en verwijderen', asyn
   await expect(p.locator('a.item')).toHaveCount(2)
   // ongeldig
   await p.getByRole('link', { name: 'Meting', exact: true }).click()
-  await p.getByLabel('Gewicht').fill('abc')
+  await p.getByRole('textbox', { name: 'Gewicht' }).fill('abc')
   await p.getByRole('button', { name: 'Meting bewaren' }).click()
   await expect(p.getByText('Vul je gewicht in, tussen 25 en 400 kg.')).toBeVisible()
 })

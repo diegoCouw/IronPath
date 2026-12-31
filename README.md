@@ -49,7 +49,7 @@ Meer uitleg over GitHub Pages staat in [docs/GITHUB-PAGES.md](docs/GITHUB-PAGES.
 
 ## Lokaal werken
 
-Je hebt [Node.js](https://nodejs.org) 22 of nieuwer nodig.
+Je hebt [Node.js](https://nodejs.org) 22 of nieuwer nodig. Op Windows kan je dubbelklikken op `start-lokaal.cmd`: dat bouwt de app en opent ze in je browser. Of via de terminal:
 
 ```bash
 npm install

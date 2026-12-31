@@ -10,6 +10,6 @@ export default defineConfig({
   projects: [
     { name: 'chromium', use: { ...devices['iPhone 14'], browserName: 'chromium', defaultBrowserType: 'chromium' } },
     // Zelfde engine als Safari op iPhone. Draait in GitHub Actions: npx playwright test --project=webkit
-    { name: 'webkit', use: { ...devices['iPhone 14'] }, testIgnore: /pwa/ },
+    { name: 'webkit', use: { ...devices['iPhone 14'] } },
   ],
 })
